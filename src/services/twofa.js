@@ -39,9 +39,11 @@ function newRecoveryCodes() {
 async function storeRecoveryCodes(adminId, codes, client = null) {
   const q = client || { run };
   await q.run('DELETE FROM admin_recovery_codes WHERE admin_id = ?', [adminId]);
-  for (const c of codes) {
-    await q.run('INSERT INTO admin_recovery_codes (admin_id, code_hash) VALUES (?, ?)', [adminId, hashCode(c)]);
-  }
+  if (!codes.length) return;
+  // One statement, not ten round trips: enrolment happens while the admin waits.
+  const values = codes.map(() => '(?, ?)').join(', ');
+  const params = codes.flatMap((c) => [adminId, hashCode(c)]);
+  await q.run(`INSERT INTO admin_recovery_codes (admin_id, code_hash) VALUES ${values}`, params);
 }
 
 async function enrollmentView(admin, secret) {

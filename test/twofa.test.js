@@ -270,7 +270,8 @@ test('a reset (server-side) forces the admin to enrol again', async () => {
 test('guessing codes from one IP is rate limited', async () => {
   const codes = [];
   const c = createClient(base);
-  for (let i = 0; i < 14; i += 1) {
+  // The limiter allows 10 attempts per window, so twelve is past the limit already.
+  for (let i = 0; i < 12; i += 1) {
     const a = await newAdmin();
     await passwordStep(c, a.email);
     codes.push((await codeStep(c, '000000')).status);
