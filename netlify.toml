@@ -1,6 +1,6 @@
 [build]
   command = "npm ci --omit=dev"
-  publish = "netlify-static"
+  publish = "src/public"
 
 [functions]
   directory = "netlify/functions"
@@ -8,8 +8,35 @@
   external_node_modules = ["better-sqlite3"]
   included_files = ["src/views/**", "src/public/**", "src/content/**", "src/db/migrations/**", "node_modules/better-sqlite3/**"]
 
+# Static files are served by Netlify's CDN from src/public, not by the function.
+# Without this every stylesheet, script and font is its own function call, and a
+# single page load can spin up several cold containers at once.
+[[redirects]]
+  from = "/static/*"
+  to = "/:splat"
+  status = 200
+
 [[redirects]]
   from = "/*"
   to = "/.netlify/functions/api/:splat"
   status = 200
-  force = true
+
+[[headers]]
+  for = "/*.css"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/*.js"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/img/*"
+  [headers.values]
+    Cache-Control = "public, max-age=2592000"
+
+[[headers]]
+  for = "/fonts/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
