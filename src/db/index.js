@@ -9,7 +9,14 @@
  * Call sites keep SQLite's `?` placeholders: rewritePlaceholders turns them into
  * $1..$n so the hundreds of existing queries did not have to change.
  */
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
+
+// SQLite returned real numbers for COUNT(), SUM() and other aggregates. Postgres sends
+// int8 and numeric as strings to protect precision, which turns `a + b` into string
+// concatenation and makes strict comparisons fail. Money here is integer piastres and
+// row counts are small, so numbers are safe and are what the rest of the app expects.
+types.setTypeParser(20, (value) => (value === null ? null : Number(value)));   // int8 / bigint
+types.setTypeParser(1700, (value) => (value === null ? null : Number(value))); // numeric
 
 const connectionString = process.env.DATABASE_URL || process.env.NEON_DATABASE_URL;
 if (!connectionString) throw new Error('[db] DATABASE_URL is not set');
