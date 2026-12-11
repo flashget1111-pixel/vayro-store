@@ -183,7 +183,7 @@ test('saving destination settings is audited and unlocks the method', async () =
     },
   });
   assert.equal(res.status, 302);
-  assert.deepEqual(settings.availability(), { cod: true, instapay: true, wallet: true });
+  assert.deepEqual(settings.availability(await settings.get()), { cod: true, instapay: true, wallet: true });
   assert.ok((await db.one("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'settings.update'", [])).c > 0);
   const page = await admin.request('/admin/settings');
   assert.match(page.text, /متاح للعملاء/);
