@@ -58,12 +58,26 @@ function demoTransferSettings() {
   }
 }
 
+/** True when this database has never been migrated, so the demo catalogue has to be
+ *  built. Reading the file directly avoids the app's own module creating it first. */
+function hasSchema() {
+  try {
+    const Database = require('better-sqlite3');
+    const probe = new Database(config.dbFile, { readonly: true, fileMustExist: true });
+    try {
+      return probe.prepare("SELECT COUNT(*) AS c FROM sqlite_master WHERE type = 'table' AND name = 'products'").get().c > 0;
+    } finally { probe.close(); }
+  } catch {
+    return false;
+  }
+}
+
 async function boot() {
   fs.mkdirSync(path.dirname(config.dbFile), { recursive: true });
   fs.mkdirSync(path.resolve(config.uploadsDir), { recursive: true });
 
   console.log('[boot] snapshot restore:', await snapshot.restore());
-  const fresh = !fs.existsSync(config.dbFile);
+  const fresh = !hasSchema();
 
   migrate();
   const { db } = require('../db');

@@ -13,6 +13,9 @@ const { globalLimiter } = require('./lib/rate-limit');
 
 function createApp() {
   const app = express();
+  // Register the engine by hand: Express otherwise resolves the template engine with a
+  // runtime require() by name, which a bundled serverless build cannot resolve.
+  app.engine('ejs', require('ejs').__express);
   app.set('view engine', 'ejs');
   app.set('views', config.viewsDir);
   app.set('trust proxy', config.trustProxy ? 1 : false);
