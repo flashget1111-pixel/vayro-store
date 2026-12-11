@@ -17,8 +17,9 @@ process.env.TRUST_PROXY = '1';
 const serverless = require('serverless-http');
 const config = require('../config');
 const snapshot = require('../services/snapshot');
-const { createApp } = require('../app');
-const { migrate } = require('../db/migrate');
+
+// Nothing here may require the database module at load time: it opens (and therefore
+// creates) the SQLite file, and restore() only runs when the file is still absent.
 
 const BINARY = ['image/*', 'font/*', 'application/pdf', 'application/octet-stream'];
 
@@ -79,6 +80,8 @@ async function boot() {
   console.log('[boot] snapshot restore:', await snapshot.restore());
   const fresh = !hasSchema();
 
+  const { migrate } = require('../db/migrate');
+  const { createApp } = require('../app');
   migrate();
   const { db } = require('../db');
   if (fresh) {
@@ -100,6 +103,7 @@ async function reloadFromRemote() {
   const buffer = await snapshot.download();
   if (!buffer) return false;
   const { close, reopen } = require('../db');
+  const { createApp } = require('../app');
   close();
   snapshot.extractBundle(buffer);
   reopen();
