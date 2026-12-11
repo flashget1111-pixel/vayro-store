@@ -3,7 +3,9 @@ const fs = require('fs');
 const path = require('path');
 const { db } = require('./index');
 
-const dir = path.join(__dirname, 'migrations');
+const config = require('../config');
+
+const dir = config.migrationsDir;
 
 function migrate() {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (

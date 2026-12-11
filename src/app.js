@@ -14,7 +14,7 @@ const { globalLimiter } = require('./lib/rate-limit');
 function createApp() {
   const app = express();
   app.set('view engine', 'ejs');
-  app.set('views', path.join(__dirname, 'views'));
+  app.set('views', config.viewsDir);
   app.set('trust proxy', config.trustProxy ? 1 : false);
   app.disable('x-powered-by');
 
@@ -47,7 +47,7 @@ function createApp() {
 
   app.get('/favicon.ico', (req, res) => res.redirect(302, '/static/img/favicon.svg'));
 
-  app.use('/static', express.static(path.join(__dirname, 'public'), {
+  app.use('/static', express.static(config.publicDir, {
     maxAge: config.isProd ? '30d' : 0,
     setHeaders: (res, filePath) => {
       if (filePath.endsWith('.woff2')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');

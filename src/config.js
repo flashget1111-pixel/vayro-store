@@ -8,6 +8,23 @@ const path = require('path');
 require('dotenv').config({ quiet: true });
 
 const ROOT = path.resolve(__dirname, '..');
+
+const fs = require('fs');
+
+/** Bundled serverless builds put the code and the copied assets side by side in a
+ *  different layout than a normal checkout, so look for each folder in both. */
+function assetDir(name) {
+  const candidates = [
+    path.join(__dirname, name),
+    path.join(__dirname, 'src', name),
+    path.join(ROOT, 'src', name),
+    path.join(ROOT, name),
+  ];
+  for (const candidate of candidates) {
+    try { if (fs.existsSync(candidate)) return candidate; } catch { /* ignore */ }
+  }
+  return candidates[0];
+}
 const isProd = (process.env.NODE_ENV || 'development') === 'production';
 
 function fail(message) {
@@ -34,6 +51,10 @@ const num = (value, fallback) => {
 
 const config = {
   root: ROOT,
+  viewsDir: assetDir('views'),
+  publicDir: assetDir('public'),
+  contentDir: assetDir('content'),
+  migrationsDir: assetDir(path.join('db', 'migrations')),
   env: process.env.NODE_ENV || 'development',
   isProd,
   port: num(process.env.PORT, 3000),

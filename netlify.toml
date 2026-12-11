@@ -1,0 +1,15 @@
+[build]
+  command = "npm ci --omit=dev"
+  publish = "netlify-static"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  external_node_modules = ["better-sqlite3"]
+  included_files = ["src/views/**", "src/public/**", "src/content/**", "src/db/migrations/**", "node_modules/better-sqlite3/**"]
+
+[[redirects]]
+  from = "/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+  force = true

@@ -6,17 +6,20 @@
  * uploads is written as one archive shortly after anything changes, and again on
  * shutdown. On an empty container, restore() brings it back before the server starts.
  *
- * Two backends:
- *  - "dir"  : PERSIST_DIR points at a mounted volume (a real filesystem).
+ * Backends:
+ *  - "dir"  : PERSIST_DIR points at a mounted volume (a real filesystem), tar archive.
  *  - "neon" : NEON_DATABASE_URL points at a Neon Postgres endpoint; the archive is
- *             stored as one base64 row over Neon's HTTP SQL API. Used on hosts that
- *             offer no disk at all.
+ *             stored as one base64 row over Neon's HTTP SQL API. The archive is built
+ *             in plain JS (no tar binary) because serverless runtimes do not promise one.
+ *             The same row carries a version number and a write lock, so two copies of
+ *             the app running at once cannot save over each other.
  *
  * Limit: it is a backup, not a live replica. Writes made in the last few seconds
  * before a crash can be lost.
  */
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { execFileSync } = require('child_process');
 const config = require('../config');
 
@@ -58,10 +61,20 @@ async function neonQuery(query, params = []) {
   try { return JSON.parse(text); } catch { return {}; }
 }
 
+let tableReady = false;
 async function neonEnsureTable() {
-  await neonQuery(
-    'CREATE TABLE IF NOT EXISTS vayro_snapshots (id integer primary key, data text not null, updated_at timestamptz not null default now())'
-  );
+  if (tableReady) return;
+  await neonQuery('CREATE TABLE IF NOT EXISTS vayro_snapshots (id integer primary key, data text not null, version bigint not null default 0, locked_until timestamptz, updated_at timestamptz not null default now())');
+  for (const ddl of [
+    'ALTER TABLE vayro_snapshots ADD COLUMN IF NOT EXISTS version bigint not null default 0',
+    'ALTER TABLE vayro_snapshots ADD COLUMN IF NOT EXISTS locked_until timestamptz',
+  ]) {
+    try { await neonQuery(ddl); } catch { /* column already there */ }
+  }
+  try {
+    await neonQuery("INSERT INTO vayro_snapshots (id, data, version) VALUES (1, '', 0) ON CONFLICT (id) DO NOTHING");
+  } catch { /* row already there */ }
+  tableReady = true;
 }
 
 async function neonLoad() {
@@ -71,15 +84,37 @@ async function neonLoad() {
   return row && row.data ? Buffer.from(row.data, 'base64') : null;
 }
 
-async function neonSave(buffer) {
+async function neonVersion() {
   await neonEnsureTable();
-  await neonQuery(
-    'INSERT INTO vayro_snapshots (id, data, updated_at) VALUES (1, $1, now()) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()',
-    [buffer.toString('base64')]
-  );
+  const out = await neonQuery('SELECT version FROM vayro_snapshots WHERE id = 1');
+  const row = (out.rows || [])[0];
+  return row ? Number(row.version) : null;
 }
 
-/* ---------- restore ---------- */
+async function neonSave(buffer, version) {
+  await neonEnsureTable();
+  await neonQuery(
+    'INSERT INTO vayro_snapshots (id, data, version, updated_at) VALUES (1, $1, $2, now()) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, version = EXCLUDED.version, updated_at = now()',
+    [buffer.toString('base64'), version]
+  );
+  return version;
+}
+
+async function neonLock(seconds) {
+  await neonEnsureTable();
+  const out = await neonQuery(
+    'UPDATE vayro_snapshots SET locked_until = now() + make_interval(secs => $1) WHERE id = 1 AND (locked_until IS NULL OR locked_until < now()) RETURNING version',
+    [seconds]
+  );
+  return (out.rows || []).length > 0;
+}
+
+async function neonUnlock() {
+  await neonEnsureTable();
+  await neonQuery('UPDATE vayro_snapshots SET locked_until = NULL WHERE id = 1');
+}
+
+/* ---------- archive formats ---------- */
 
 function extractArchive(archivePath) {
   fs.mkdirSync(dbDir, { recursive: true });
@@ -96,6 +131,62 @@ function extractArchive(archivePath) {
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 }
 
+/** Everything the store needs to come back: the database plus the two file folders. */
+function collectEntries(dbCopyPath) {
+  const entries = [['store.db', fs.readFileSync(dbCopyPath)]];
+  const walk = (dir, prefix) => {
+    if (!dir || !fs.existsSync(dir)) return;
+    for (const name of fs.readdirSync(dir)) {
+      const full = path.join(dir, name);
+      const stat = fs.statSync(full);
+      if (stat.isDirectory()) walk(full, `${prefix}/${name}`);
+      else if (stat.isFile()) entries.push([`${prefix}/${name}`, fs.readFileSync(full)]);
+    }
+  };
+  walk(path.resolve(config.uploadsDir), 'uploads');
+  walk(path.resolve(config.privateProofsDir), 'transfer-proofs');
+  return entries;
+}
+
+async function buildBundle(db) {
+  const stage = fs.mkdtempSync(path.join(dbDir, '.snapj-'));
+  try {
+    const copy = path.join(stage, 'store.db');
+    await db.backup(copy);
+    const payload = JSON.stringify({
+      v: 1,
+      entries: collectEntries(copy).map(([name, buffer]) => [name, buffer.toString('base64')]),
+    });
+    return zlib.gzipSync(Buffer.from(payload, 'utf8'), { level: 6 });
+  } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+}
+
+function extractBundle(buffer) {
+  const parsed = JSON.parse(zlib.gunzipSync(buffer).toString('utf8'));
+  fs.mkdirSync(dbDir, { recursive: true });
+  for (const [name, b64] of parsed.entries || []) {
+    const data = Buffer.from(b64, 'base64');
+    if (name === 'store.db') {
+      for (const suffix of ['-wal', '-shm']) {
+        const extra = config.dbFile + suffix;
+        if (fs.existsSync(extra)) fs.rmSync(extra, { force: true });
+      }
+      fs.writeFileSync(config.dbFile, data);
+      continue;
+    }
+    const target = name.startsWith('uploads/')
+      ? path.join(path.resolve(config.uploadsDir), name.slice('uploads/'.length))
+      : name.startsWith('transfer-proofs/')
+        ? path.join(path.resolve(config.privateProofsDir), name.slice('transfer-proofs/'.length))
+        : null;
+    if (!target) continue;
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, data);
+  }
+}
+
+/* ---------- restore ---------- */
+
 async function restore() {
   if (!enabled()) return 'disabled';
   if (fs.existsSync(config.dbFile)) return 'local db present, not restoring';
@@ -109,10 +200,7 @@ async function restore() {
 
   const buffer = await neonLoad();
   if (!buffer) return 'no snapshot found';
-  fs.mkdirSync(dbDir, { recursive: true });
-  const tmp = path.join(dbDir, `.remote-${process.pid}.tgz`);
-  fs.writeFileSync(tmp, buffer);
-  try { extractArchive(tmp); } finally { fs.rmSync(tmp, { force: true }); }
+  extractBundle(buffer);
   return 'restored from neon';
 }
 
@@ -135,17 +223,16 @@ function buildArchive(db) {
 
 async function snapshotNow(db) {
   if (!enabled()) return false;
-  const buffer = await buildArchive(db);
-
   if (dirEnabled()) {
+    const buffer = await buildArchive(db);
     fs.mkdirSync(PERSIST_DIR, { recursive: true });
     const tmpOut = path.join(PERSIST_DIR, ARCHIVE + '.tmp');
     fs.writeFileSync(tmpOut, buffer);
     fs.renameSync(tmpOut, path.join(PERSIST_DIR, ARCHIVE));
     return true;
   }
-
-  await neonSave(buffer);
+  const version = (await neonVersion()) || 0;
+  await neonSave(await buildBundle(db), version + 1);
   return true;
 }
 
@@ -175,4 +262,18 @@ function start(db, { intervalMs = Number(process.env.SNAPSHOT_INTERVAL_MS) || 15
   return { stop() { clearInterval(timer); }, flush: async () => { last = ''; await tick(); } };
 }
 
-module.exports = { restore, start, snapshotNow, enabled, backend: () => (neonEnabled() ? 'neon' : dirEnabled() ? 'dir' : 'none') };
+module.exports = {
+  restore,
+  start,
+  snapshotNow,
+  enabled,
+  backend: () => (neonEnabled() ? 'neon' : dirEnabled() ? 'dir' : 'none'),
+  // serverless path
+  remoteEnabled: neonEnabled,
+  download: neonLoad,
+  remoteVersion: neonVersion,
+  saveBundle: async (db, version) => neonSave(await buildBundle(db), version),
+  extractBundle,
+  acquireLock: neonLock,
+  releaseLock: neonUnlock,
+};
