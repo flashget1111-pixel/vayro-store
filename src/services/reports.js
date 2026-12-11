@@ -41,7 +41,7 @@ async function topProducts(from, to, limit = 20) {
     JOIN orders o ON o.id = i.order_id
     LEFT JOIN products p ON p.id = i.product_id
     WHERE o.placed_at BETWEEN ? AND ? AND o.status NOT IN ('cancelled','rejected')
-    GROUP BY i.product_id ORDER BY units DESC LIMIT ?`, [start, end, limit]);
+    GROUP BY i.product_id, p.name, p.sku ORDER BY units DESC LIMIT ?`, [start, end, limit]);
 }
 
 async function stock() {
