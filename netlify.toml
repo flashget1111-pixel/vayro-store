@@ -40,3 +40,7 @@
   for = "/fonts/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+
+# Every five minutes: keeps one copy of the app and the Neon database awake.
+[functions."warm"]
+  schedule = "*/5 * * * *"
