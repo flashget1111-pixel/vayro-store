@@ -1,5 +1,5 @@
 'use strict';
-const { db } = require('../db');
+const { all, get, run } = require('../db');
 const { AppError } = require('../lib/errors');
 const { validateCoupon } = require('./coupons');
 const { zoneFor, shippingCost } = require('./shipping');
@@ -20,13 +20,13 @@ const ITEM_SELECT = `
   WHERE ci.cart_id = ?
   ORDER BY ci.added_at, ci.id`;
 
-function ensureCart(cartId) {
-  db.prepare('INSERT OR IGNORE INTO carts (id) VALUES (?)').run(cartId);
+async function ensureCart(cartId) {
+  await run('INSERT INTO carts (id) VALUES (?) ON CONFLICT (id) DO NOTHING', [cartId]);
   return cartId;
 }
 
-function itemsFor(cartId) {
-  const items = db.prepare(ITEM_SELECT).all(cartId);
+async function itemsFor(cartId) {
+  const items = await all(ITEM_SELECT, [cartId]);
   for (const item of items) {
     item.line_total = item.unit_price * item.quantity;
     item.unavailable = item.product_status !== 'active' || !item.variant_active;
@@ -36,23 +36,23 @@ function itemsFor(cartId) {
 }
 
 /** Cart with totals. Shipping is only calculated once a governorate is chosen. */
-function getCart(cartId, { governorate = '' } = {}) {
-  const cart = db.prepare('SELECT * FROM carts WHERE id = ?').get(cartId);
+async function getCart(cartId, { governorate = '' } = {}) {
+  const cart = await get('SELECT * FROM carts WHERE id = ?', [cartId]);
   if (!cart) {
     return { id: cartId, items: [], count: 0, subtotal: 0, discount: 0, shipping: null,
       total: 0, coupon: null, couponCode: null, couponError: null, zone: null, hasIssues: false };
   }
-  const items = itemsFor(cartId);
+  const items = await itemsFor(cartId);
   const subtotal = items.reduce((sum, i) => sum + i.line_total, 0);
   let discount = 0;
   let coupon = null;
   let couponError = null;
   if (cart.coupon_code) {
-    const result = validateCoupon(cart.coupon_code, items);
+    const result = await validateCoupon(cart.coupon_code, items);
     if (result.ok) { coupon = result.coupon; discount = result.discount; }
     else couponError = result.error;
   }
-  const zone = governorate ? zoneFor(governorate) : null;
+  const zone = governorate ? await zoneFor(governorate) : null;
   const shipping = zone ? shippingCost(zone, subtotal) : null;
   return {
     id: cartId,
@@ -70,25 +70,24 @@ function getCart(cartId, { governorate = '' } = {}) {
   };
 }
 
-function countItems(cartId) {
+async function countItems(cartId) {
   if (!cartId) return 0;
-  const row = db.prepare('SELECT COALESCE(SUM(quantity), 0) AS c FROM cart_items WHERE cart_id = ?').get(cartId);
-  return row.c;
+  const row = await get('SELECT COALESCE(SUM(quantity), 0) AS c FROM cart_items WHERE cart_id = ?', [cartId]);
+  return Number(row.c);
 }
 
-function addItem(cartId, variantId, quantity = 1) {
-  ensureCart(cartId);
+async function addItem(cartId, variantId, quantity = 1) {
+  await ensureCart(cartId);
   const asNumber = Number(quantity);
   if (!Number.isInteger(asNumber) || asNumber < 1 || asNumber > 20) throw new AppError(400, 'الكمية غير صحيحة.');
   const qty = asNumber;
-  const variant = db.prepare(`SELECT v.*, p.status AS product_status, p.base_price, p.sale_price, p.name
+  const variant = await get(`SELECT v.*, p.status AS product_status, p.base_price, p.sale_price, p.name
     FROM product_variants v JOIN products p ON p.id = v.product_id
-    WHERE v.id = ?`).get(variantId);
+    WHERE v.id = ?`, [variantId]);
   if (!variant || variant.product_status !== 'active' || !variant.is_active) {
     throw new AppError(404, 'المنتج ده مش متاح دلوقتي.');
   }
-  const existing = db.prepare('SELECT quantity FROM cart_items WHERE cart_id = ? AND variant_id = ?')
-    .get(cartId, variantId);
+  const existing = await get('SELECT quantity FROM cart_items WHERE cart_id = ? AND variant_id = ?', [cartId, variantId]);
   const target = (existing?.quantity || 0) + qty;
   if (target > variant.stock) {
     throw new AppError(409, variant.stock === 0
@@ -96,59 +95,58 @@ function addItem(cartId, variantId, quantity = 1) {
       : `المتاح ${variant.stock} قطعة بس من المقاس واللون دول.`);
   }
   const price = variant.price_override ?? variant.sale_price ?? variant.base_price;
-  db.prepare(`INSERT INTO cart_items (cart_id, variant_id, quantity, unit_price)
+  await run(`INSERT INTO cart_items (cart_id, variant_id, quantity, unit_price)
       VALUES (?, ?, ?, ?)
-      ON CONFLICT(cart_id, variant_id)
-      DO UPDATE SET quantity = excluded.quantity, unit_price = excluded.unit_price`)
-    .run(cartId, variantId, target, price);
-  db.prepare("UPDATE carts SET updated_at = datetime('now') WHERE id = ?").run(cartId);
+      ON CONFLICT (cart_id, variant_id)
+      DO UPDATE SET quantity = EXCLUDED.quantity, unit_price = EXCLUDED.unit_price`,
+  [cartId, variantId, target, price]);
+  await run('UPDATE carts SET updated_at = ? WHERE id = ?', [new Date().toISOString(), cartId]);
   return { quantity: target, stock: variant.stock };
 }
 
-function currentQuantity(cartId, variantId) {
-  const row = db.prepare('SELECT quantity FROM cart_items WHERE cart_id = ? AND variant_id = ?').get(cartId, variantId);
+async function currentQuantity(cartId, variantId) {
+  const row = await get('SELECT quantity FROM cart_items WHERE cart_id = ? AND variant_id = ?', [cartId, variantId]);
   return row ? row.quantity : 0;
 }
 
-function setQuantity(cartId, variantId, quantity) {
+async function setQuantity(cartId, variantId, quantity) {
   const qty = Number(quantity);
   if (!Number.isInteger(qty)) throw new AppError(400, 'الكمية غير صحيحة.');
   if (qty <= 0) {
     return removeItem(cartId, variantId);
   }
   if (qty > 20) throw new AppError(400, 'الكمية غير صحيحة.');
-  const variant = db.prepare('SELECT stock, is_active FROM product_variants WHERE id = ?').get(variantId);
+  const variant = await get('SELECT stock, is_active FROM product_variants WHERE id = ?', [variantId]);
   if (!variant) throw new AppError(404, 'المنتج ده مش موجود.');
   if (qty > variant.stock) {
     throw new AppError(409, `المتاح ${variant.stock} قطعة بس من المقاس واللون دول.`);
   }
-  db.prepare('UPDATE cart_items SET quantity = ? WHERE cart_id = ? AND variant_id = ?')
-    .run(Math.min(qty, 20), cartId, variantId);
+  await run('UPDATE cart_items SET quantity = ? WHERE cart_id = ? AND variant_id = ?', [Math.min(qty, 20), cartId, variantId]);
   return { quantity: qty };
 }
 
-function removeItem(cartId, variantId) {
-  db.prepare('DELETE FROM cart_items WHERE cart_id = ? AND variant_id = ?').run(cartId, variantId);
+async function removeItem(cartId, variantId) {
+  await run('DELETE FROM cart_items WHERE cart_id = ? AND variant_id = ?', [cartId, variantId]);
   return { removed: true };
 }
 
-function clear(cartId) {
-  db.prepare('DELETE FROM cart_items WHERE cart_id = ?').run(cartId);
-  db.prepare('UPDATE carts SET coupon_code = NULL WHERE id = ?').run(cartId);
+async function clear(cartId) {
+  await run('DELETE FROM cart_items WHERE cart_id = ?', [cartId]);
+  await run('UPDATE carts SET coupon_code = NULL WHERE id = ?', [cartId]);
 }
 
-function applyCoupon(cartId, code) {
-  ensureCart(cartId);
-  const items = itemsFor(cartId);
+async function applyCoupon(cartId, code) {
+  await ensureCart(cartId);
+  const items = await itemsFor(cartId);
   if (!items.length) return { ok: false, error: 'السلة فاضية.' };
-  const result = validateCoupon(code, items);
+  const result = await validateCoupon(code, items);
   if (!result.ok) return result;
-  db.prepare('UPDATE carts SET coupon_code = ? WHERE id = ?').run(result.coupon.code, cartId);
+  await run('UPDATE carts SET coupon_code = ? WHERE id = ?', [result.coupon.code, cartId]);
   return result;
 }
 
-function removeCoupon(cartId) {
-  db.prepare('UPDATE carts SET coupon_code = NULL WHERE id = ?').run(cartId);
+async function removeCoupon(cartId) {
+  await run('UPDATE carts SET coupon_code = NULL WHERE id = ?', [cartId]);
 }
 
 module.exports = { ensureCart, getCart, itemsFor, countItems, addItem, currentQuantity, setQuantity, removeItem, clear, applyCoupon, removeCoupon };
