@@ -1,48 +1,119 @@
 'use strict';
-const fs = require('fs');
-const path = require('path');
-const Database = require('better-sqlite3');
-const config = require('../config');
-
-function open() {
-  fs.mkdirSync(path.dirname(config.dbFile), { recursive: true });
-  const handle = new Database(config.dbFile);
-  handle.pragma('journal_mode = WAL');
-  handle.pragma('foreign_keys = ON');
-  handle.pragma('busy_timeout = 5000');
-  handle.pragma('synchronous = NORMAL');
-  return handle;
-}
-
-let current = open();
-
 /**
- * Services take `db` once at require time, so this object has to stay the same
- * even when the file underneath is replaced. Serverless hosts reload the snapshot
- * between requests, which means closing and reopening the file; the proxy sends
- * every call to whichever handle is live.
+ * Postgres access for the whole app.
+ *
+ * The app used to run on SQLite in a temp folder with a snapshot as backup, which
+ * meant every fresh serverless copy paid seconds to restore. Neon is now the live
+ * database and this module is the only place that talks to it.
+ *
+ * Call sites keep SQLite's `?` placeholders: rewritePlaceholders turns them into
+ * $1..$n so the hundreds of existing queries did not have to change.
  */
-const db = new Proxy({}, {
-  get(_target, prop) {
-    const value = current[prop];
-    return typeof value === 'function' ? value.bind(current) : value;
-  },
-  has(_target, prop) { return prop in current; },
+const { Pool } = require('pg');
+
+const connectionString = process.env.DATABASE_URL || process.env.NEON_DATABASE_URL;
+if (!connectionString) throw new Error('[db] DATABASE_URL is not set');
+
+const pool = new Pool({
+  connectionString,
+  max: Number(process.env.PG_POOL_MAX) || 4,
+  idleTimeoutMillis: 10_000,
+  connectionTimeoutMillis: 10_000,
+  // Neon's pooler terminates TLS with a certificate this runtime does not carry.
+  ssl: { rejectUnauthorized: false },
 });
 
-/** Run a function inside a write transaction (BEGIN IMMEDIATE takes the write
- *  lock up front, which is what stops two checkouts racing for the last item). */
-function transaction(fn) {
-  return current.transaction(fn).immediate();
+pool.on('error', (err) => console.error('[db] idle client error:', err.message));
+
+/** `?` -> `$1..$n`, skipping anything inside a quoted string. */
+function rewritePlaceholders(sql) {
+  let out = '';
+  let n = 0;
+  let quote = null;
+  for (let i = 0; i < sql.length; i += 1) {
+    const ch = sql[i];
+    if (quote) {
+      out += ch;
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') { quote = ch; out += ch; continue; }
+    if (ch === '?') { n += 1; out += `$${n}`; continue; }
+    out += ch;
+  }
+  return out;
 }
 
-function close() {
-  try { current.close(); } catch { /* already closed */ }
+/** SQLite spellings that have a Postgres equivalent. */
+function translate(sql) {
+  let text = String(sql);
+  text = text.replace(/INSERT\s+OR\s+IGNORE\s+INTO/gi, 'INSERT INTO');
+  if (/INSERT INTO/i.test(text) && !/ON CONFLICT/i.test(text) && /INSERT OR IGNORE/i.test(sql)) {
+    text = `${text} ON CONFLICT DO NOTHING`;
+  }
+  text = text.replace(/\bdatetime\('now'\)/gi, 'now()');
+  return text;
 }
 
-function reopen() {
-  close();
-  current = open();
+function prepare(sql) {
+  const text = rewritePlaceholders(translate(sql));
+  return text;
 }
 
-module.exports = { db, transaction, close, reopen, nowIso: () => new Date().toISOString() };
+async function all(sql, params = []) {
+  const res = await pool.query(prepare(sql), params);
+  return res.rows;
+}
+
+async function get(sql, params = []) {
+  const res = await pool.query(prepare(sql), params);
+  return res.rows[0];
+}
+
+/** Returns { changes, lastInsertRowid } like better-sqlite3's run(). */
+async function run(sql, params = []) {
+  let text = prepare(sql);
+  if (/^\s*insert/i.test(text) && !/returning/i.test(text)) text += ' RETURNING id';
+  const res = await pool.query(text, params);
+  return { changes: res.rowCount, lastInsertRowid: res.rows[0] ? res.rows[0].id : undefined };
+}
+
+async function exec(sql) {
+  await pool.query(translate(sql));
+}
+
+/**
+ * Runs fn inside a transaction. fn receives a small client with the same helpers,
+ * so a checkout can lock rows, check stock and write the order atomically.
+ */
+async function tx(fn) {
+  const client = await pool.connect();
+  const api = {
+    all: async (sql, params = []) => (await client.query(prepare(sql), params)).rows,
+    get: async (sql, params = []) => (await client.query(prepare(sql), params)).rows[0],
+    run: async (sql, params = []) => {
+      let text = prepare(sql);
+      if (/^\s*insert/i.test(text) && !/returning/i.test(text)) text += ' RETURNING id';
+      const res = await client.query(text, params);
+      return { changes: res.rowCount, lastInsertRowid: res.rows[0] ? res.rows[0].id : undefined };
+    },
+    exec: async (sql) => { await client.query(translate(sql)); },
+  };
+  try {
+    await client.query('BEGIN');
+    const result = await fn(api);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch { /* connection already gone */ }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+async function close() { await pool.end(); }
+
+module.exports = {
+  all, get, run, exec, tx, close, pool, rewritePlaceholders, nowIso: () => new Date().toISOString(),
+};
