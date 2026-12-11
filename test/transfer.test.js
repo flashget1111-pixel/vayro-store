@@ -14,9 +14,9 @@ test.before(async () => {
 });
 test.after(() => server.close());
 
-const product = () => db.prepare("SELECT * FROM products WHERE slug = 'cairo-24'").get();
-const variant = () => db.prepare(`SELECT v.* FROM product_variants v JOIN colors c ON c.id = v.color_id
-  JOIN sizes s ON s.id = v.size_id WHERE v.product_id = ? AND v.stock > 3 ORDER BY v.id LIMIT 1`).get(product().id);
+const product = async () => (await db.one("SELECT * FROM products WHERE slug = 'cairo-24'", []));
+const variant = async () => (await db.one(`SELECT v.* FROM product_variants v JOIN colors c ON c.id = v.color_id
+  JOIN sizes s ON s.id = v.size_id WHERE v.product_id = ? AND v.stock > 3 ORDER BY v.id LIMIT 1`, [(await product()).id]));
 
 async function adminClient() {
   const client = createClient(base);
@@ -33,7 +33,7 @@ async function addToCart(client, variantId, quantity = 1) {
 
 test('a transfer method is unavailable until the store fills in its destination', async () => {
   const client = createClient(base);
-  await addToCart(client, variant().id);
+  await addToCart(client, (await variant()).id);
   const token = await client.tokenFrom('/checkout');
   const page = await client.request('/checkout');
   assert.match(page.text, /مش متاح دلوقتي/);
@@ -51,14 +51,14 @@ test('a transfer method is unavailable until the store fills in its destination'
 });
 
 test('instapay checkout creates an awaiting_transfer order, holds stock and stores the proof', async () => {
-  settings.update({
+  await settings.update({
     instapay_address: 'vayro@instapay', instapay_name: 'شركة ڤايرو',
     wallet_number: '01099998888', wallet_name: 'شركة ڤايرو', wallet_provider: 'فودافون كاش',
     transfer_note: 'اكتب رقم الطلب في المرجع',
   }, { adminId: 1, ip: '127.0.0.1' });
 
   const client = createClient(base);
-  const v = variant();
+  const v = (await variant());
   const before = v.stock;
   const token = await addToCart(client, v.id, 2);
 
@@ -78,7 +78,7 @@ test('instapay checkout creates an awaiting_transfer order, holds stock and stor
   const res = await client.request(`/checkout?_csrf=${token}`, { method: 'POST', body: form });
   assert.equal(res.status, 302);
   const orderNumber = res.location.split('?')[0].split('/').pop();
-  const order = db.prepare('SELECT * FROM orders WHERE order_number = ?').get(orderNumber);
+  const order = (await db.one('SELECT * FROM orders WHERE order_number = ?', [orderNumber]));
   assert.ok(order);
   assert.equal(order.status, 'awaiting_transfer');
   assert.equal(order.payment_method, 'instapay');
@@ -95,13 +95,13 @@ test('instapay checkout creates an awaiting_transfer order, holds stock and stor
   assert.equal(receipt.headers.get('cache-control'), 'private, no-store');
   assert.equal(receipt.headers.get('content-type'), 'image/png');
 
-  const after = db.prepare('SELECT stock FROM product_variants WHERE id = ?').get(v.id).stock;
+  const after = (await db.one('SELECT stock FROM product_variants WHERE id = ?', [v.id])).stock;
   assert.equal(after, before - 2, 'stock is held exactly like COD');
 
   const page = await client.request(`/order/${orderNumber}`);
   assert.match(page.text, /الطلب محجوز بس مش مؤكد لسه/);
   assert.match(page.text, /vayro@instapay/);
-  settings.update({ instapay_address: 'new-demo@instapay' }, { adminId: 1, ip: '127.0.0.1' });
+  await settings.update({ instapay_address: 'new-demo@instapay' }, { adminId: 1, ip: '127.0.0.1' });
   const reloaded = await client.request(`/order/${orderNumber}`);
   assert.match(reloaded.text, /vayro@instapay/);
   assert.doesNotMatch(reloaded.text, /new-demo@instapay/);
@@ -109,7 +109,7 @@ test('instapay checkout creates an awaiting_transfer order, holds stock and stor
 });
 
 test('only the admin can confirm the transfer, and confirmation is audited', async () => {
-  const order = db.prepare("SELECT * FROM orders WHERE status = 'awaiting_transfer' ORDER BY id DESC LIMIT 1").get();
+  const order = (await db.one("SELECT * FROM orders WHERE status = 'awaiting_transfer' ORDER BY id DESC LIMIT 1", []));
   const customer = createClient(base);
   const blocked = await customer.request(`/admin/orders/${order.id}/status`, {
     method: 'POST', form: { status: 'confirmed' },
@@ -122,13 +122,13 @@ test('only the admin can confirm the transfer, and confirmation is audited', asy
   });
   assert.equal(res.status, 302);
 
-  const after = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id);
+  const after = (await db.one('SELECT * FROM orders WHERE id = ?', [order.id]));
   assert.equal(after.status, 'confirmed');
   assert.equal(after.payment_status, 'paid');
   assert.ok(after.payment_confirmed_at);
   assert.equal(after.payment_confirmed_by, 1);
 
-  const entry = db.prepare("SELECT * FROM audit_log WHERE action = 'order.status' AND entity_id = ? ORDER BY id DESC").get(String(order.id));
+  const entry = (await db.one("SELECT * FROM audit_log WHERE action = 'order.status' AND entity_id = ? ORDER BY id DESC", [String(order.id)]));
   assert.ok(entry, 'status change is in the audit log');
   assert.equal(entry.actor_type, 'admin');
   assert.equal(entry.actor_id, 1);
@@ -136,12 +136,12 @@ test('only the admin can confirm the transfer, and confirmation is audited', asy
 });
 
 test('rejecting a transfer returns the held stock', async () => {
-  const order = db.prepare("SELECT * FROM orders WHERE status = 'confirmed' AND payment_method = 'instapay' ORDER BY id DESC LIMIT 1").get();
+  const order = (await db.one("SELECT * FROM orders WHERE status = 'confirmed' AND payment_method = 'instapay' ORDER BY id DESC LIMIT 1", []));
   // a fresh transfer order to reject
   const client = createClient(base);
-  const v = db.prepare('SELECT * FROM product_variants WHERE product_id = ? AND stock > 2 ORDER BY id LIMIT 1').get(product().id);
+  const v = (await db.one('SELECT * FROM product_variants WHERE product_id = ? AND stock > 2 ORDER BY id LIMIT 1', [(await product()).id]));
   const token = await addToCart(client, v.id, 2);
-  const before = db.prepare('SELECT stock FROM product_variants WHERE id = ?').get(v.id).stock;
+  const before = (await db.one('SELECT stock FROM product_variants WHERE id = ?', [v.id])).stock;
 
   const form = new FormData();
   form.set('_csrf', token);
@@ -152,9 +152,9 @@ test('rejecting a transfer returns the held stock', async () => {
   const created = await client.request(`/checkout?_csrf=${token}`, { method: 'POST', body: form });
   assert.equal(created.status, 302);
   const number = created.location.split('?')[0].split('/').pop();
-  const transferOrder = db.prepare('SELECT * FROM orders WHERE order_number = ?').get(number);
+  const transferOrder = (await db.one('SELECT * FROM orders WHERE order_number = ?', [number]));
   assert.equal(transferOrder.status, 'awaiting_transfer');
-  assert.equal(db.prepare('SELECT stock FROM product_variants WHERE id = ?').get(v.id).stock, before - 2);
+  assert.equal((await db.one('SELECT stock FROM product_variants WHERE id = ?', [v.id])).stock, before - 2);
 
   const admin = await adminClient();
   const res = await admin.request(`/admin/orders/${transferOrder.id}/status`, {
@@ -162,12 +162,12 @@ test('rejecting a transfer returns the held stock', async () => {
   });
   assert.equal(res.status, 302);
 
-  const after = db.prepare('SELECT * FROM orders WHERE id = ?').get(transferOrder.id);
+  const after = (await db.one('SELECT * FROM orders WHERE id = ?', [transferOrder.id]));
   assert.equal(after.status, 'rejected');
   assert.equal(after.payment_status, 'unpaid');
-  assert.equal(db.prepare('SELECT stock FROM product_variants WHERE id = ?').get(v.id).stock, before,
+  assert.equal((await db.one('SELECT stock FROM product_variants WHERE id = ?', [v.id])).stock, before,
     'stock comes back, it is not left held');
-  const movement = db.prepare("SELECT * FROM inventory_movements WHERE order_id = ? AND reason = 'cancel'").get(transferOrder.id);
+  const movement = (await db.one("SELECT * FROM inventory_movements WHERE order_id = ? AND reason = 'cancel'", [transferOrder.id]));
   assert.equal(movement.delta, 2);
   assert.ok(order, 'previous order still exists');
 });
@@ -184,7 +184,7 @@ test('saving destination settings is audited and unlocks the method', async () =
   });
   assert.equal(res.status, 302);
   assert.deepEqual(settings.availability(), { cod: true, instapay: true, wallet: true });
-  assert.ok(db.prepare("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'settings.update'").get().c > 0);
+  assert.ok((await db.one("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'settings.update'", [])).c > 0);
   const page = await admin.request('/admin/settings');
   assert.match(page.text, /متاح للعملاء/);
 });

@@ -1,38 +1,66 @@
 'use strict';
-const path = require('path');
-
+/**
+ * Test harness. Every test file gets a server on a random port and its own data in a
+ * separate Postgres database, never the store's live one.
+ *
+ *   TEST_DATABASE_URL=postgresql://.../vayro_test npm test
+ */
 process.env.NODE_ENV = 'test';
-process.env.DB_FILE = `./data/test-${process.pid}.db`;
 process.env.SESSION_SECRET = 'test-session-secret-that-is-long-enough-1234567890';
 process.env.ADMIN_EMAIL = 'admin@test.local';
 process.env.ADMIN_PASSWORD = 'TestPassword123!';
 process.env.BRAND_NAME = 'VAYRO';
 
-const fs = require('fs');
-const config = require('../src/config');
-for (const suffix of ['', '-wal', '-shm']) {
-  const file = config.dbFile + suffix;
-  if (fs.existsSync(file)) fs.unlinkSync(file);
+const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+if (!TEST_DATABASE_URL) {
+  throw new Error('TEST_DATABASE_URL is not set: point it at a throwaway Postgres database, never the live one.');
 }
+if (TEST_DATABASE_URL === process.env.DATABASE_URL) {
+  throw new Error('TEST_DATABASE_URL must not be the same database as DATABASE_URL.');
+}
+// The suite drops and rebuilds the schema, so refuse to run against anything that does
+// not announce itself as a test database.
+{
+  const name = new URL(TEST_DATABASE_URL).pathname.replace(/^\//, '');
+  if (!/test/i.test(name)) {
+    throw new Error(`TEST_DATABASE_URL points at "${name}", which is not a test database. Refusing to wipe it.`);
+  }
+}
+process.env.DATABASE_URL = TEST_DATABASE_URL;
 
+const config = require('../src/config');
+const { all, get, run, exec } = require('../src/db');
 const { migrate } = require('../src/db/migrate');
 const { seed } = require('../src/db/seed');
-migrate();
-seed();
 
 // The seeded admin is enrolled with a known authenticator secret so tests can complete the 2FA step.
 const TEST_TOTP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const twofa = require('../src/services/twofa');
 const totp = require('../src/lib/totp');
-{
-  const row = require('../src/db').db.prepare("SELECT id FROM admins WHERE email = 'admin@test.local'").get();
-  if (row) twofa.enrollDirect(row.id, TEST_TOTP_SECRET);
-}
+
+/** Wipes the test database and rebuilds the sample data. Runs once, before the first server starts. */
+const ready = (async () => {
+  // A clean schema every run: a half-applied migration cannot be repaired by truncating rows.
+  await exec('DROP SCHEMA IF EXISTS public CASCADE');
+  await exec('CREATE SCHEMA public');
+  await migrate();
+  await seed();
+  const row = await get("SELECT id FROM admins WHERE email = 'admin@test.local'");
+  if (row) await twofa.enrollDirect(row.id, TEST_TOTP_SECRET);
+})();
 
 const { createApp } = require('../src/app');
-const { db } = require('../src/db');
 
-function startServer() {
+/** Small query surface so tests do not each build their own client. */
+const db = {
+  one: (sql, params = []) => get(sql, params),
+  many: (sql, params = []) => all(sql, params),
+  run: (sql, params = []) => run(sql, params),
+  exec: (sql) => exec(sql),
+};
+
+async function startServer() {
+  await ready;
   const app = createApp();
   return new Promise((resolve) => {
     const server = app.listen(0, () => {
@@ -75,10 +103,10 @@ async function loginAdmin(client, { email = 'admin@test.local', password = 'Test
   const t = await client.tokenFrom('/admin/login');
   const first = await client.request('/admin/login', { method: 'POST', form: { _csrf: t, email, password } });
   if (first.status !== 302 || first.location !== '/admin/2fa') return first;
-  db.prepare('UPDATE admins SET totp_last_step = 0 WHERE email = ?').run(email);
+  await db.run('UPDATE admins SET totp_last_step = 0 WHERE email = ?', [email]);
   const t2 = await client.tokenFrom('/admin/2fa');
   const code = totp.codeAt(secret, totp.currentStep());
   return client.request('/admin/2fa', { method: 'POST', form: { _csrf: t2, code } });
 }
 
-module.exports = { startServer, createClient, db, config, loginAdmin, TEST_TOTP_SECRET };
+module.exports = { startServer, createClient, db, config, loginAdmin, TEST_TOTP_SECRET, ready };

@@ -21,7 +21,7 @@ async function setStock(variantId, newStock, { adminId, ip, note = '' }) {
       (variant_id, delta, reason, note, stock_after, admin_id)
       VALUES (?, ?, 'manual', ?, ?, ?)`,
     [variantId, delta, note || `تعديل يدوي من ${variant.stock} إلى ${stock}`, stock, adminId]);
-    await log({ actorType: 'admin', actorId: adminId, action: 'inventory.set', entity: 'variant',
+    await log({ client: t, actorType: 'admin', actorId: adminId, action: 'inventory.set', entity: 'variant',
       entityId: variantId, meta: { from: variant.stock, to: stock, product: variant.name }, ip });
     return { changed: true, stock, delta };
   });

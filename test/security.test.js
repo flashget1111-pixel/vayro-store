@@ -18,7 +18,7 @@ test.before(async () => {
   const started = await startServer();
   base = started.base;
   server = started.server;
-  settings.update({
+  await settings.update({
     instapay_address: 'vayro@instapay', instapay_name: 'VAYRO', wallet_number: '01099998888',
     wallet_name: 'VAYRO', wallet_provider: 'فودافون كاش',
   }, { adminId: 1, ip: '127.0.0.1' });
@@ -26,8 +26,8 @@ test.before(async () => {
 test.after(() => server.close());
 
 const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.from('x')]);
-const variant = (min = 3) => db.prepare(`SELECT v.*, p.slug FROM product_variants v JOIN products p ON p.id = v.product_id
-  WHERE v.stock >= ? AND v.is_active = 1 AND p.status = 'active' ORDER BY v.id LIMIT 1`).get(min);
+const variant = async (min = 3) => (await db.one(`SELECT v.*, p.slug FROM product_variants v JOIN products p ON p.id = v.product_id
+  WHERE v.stock >= ? AND v.is_active = 1 AND p.status = 'active' ORDER BY v.id LIMIT 1`, [min]));
 
 async function adminClient(email = 'admin@test.local', password = 'TestPassword123!') {
   const client = createClient(base);
@@ -37,9 +37,10 @@ async function adminClient(email = 'admin@test.local', password = 'TestPassword1
   return client;
 }
 
-async function checkout(client, extra = {}, v = variant(), qty = 1) {
+async function checkout(client, extra = {}, v = null, qty = 1) {
+  const chosen = v || await variant();
   const token = await client.tokenFrom('/track');
-  await client.request('/cart/add', { method: 'POST', form: { _csrf: token, variant_id: v.id, quantity: qty } });
+  await client.request('/cart/add', { method: 'POST', form: { _csrf: token, variant_id: chosen.id, quantity: qty } });
   const res = await client.request('/checkout', {
     method: 'POST',
     form: {
@@ -107,18 +108,18 @@ test('order pages are not cacheable', async () => {
 /* --------------------------------------------------------- tampering */
 
 test('hidden-field tampering cannot change price, totals, status or order number', async () => {
-  const v = variant(3);
+  const v = await variant(3);
   const { number } = await checkout(createClient(base), {
     unit_price: '1', price: '1', subtotal: '1', subtotal_total: '1', grand_total: '1', shipping_total: '0',
     discount_total: '99999', total: '1', status: 'delivered', payment_status: 'paid',
     order_number: 'VY-HACK-HACK', customer_id: '1', id: '1', is_admin: '1',
   }, v, 2);
   assert.ok(number);
-  const order = db.prepare('SELECT * FROM orders WHERE order_number = ?').get(number);
-  const unit = db.prepare('SELECT COALESCE(v.price_override, p.sale_price, p.base_price) AS u FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ?').get(v.id).u;
+  const order = (await db.one('SELECT * FROM orders WHERE order_number = ?', [number]));
+  const unit = (await db.one('SELECT COALESCE(v.price_override, p.sale_price, p.base_price) AS u FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ?', [v.id])).u;
   const subtotal = unit * 2;
   assert.equal(order.subtotal, subtotal);
-  assert.equal(order.shipping_total, shippingCost(zoneFor('القاهرة'), subtotal));
+  assert.equal(order.shipping_total, shippingCost(await zoneFor('القاهرة'), subtotal));
   assert.equal(order.grand_total, subtotal + order.shipping_total);
   assert.equal(order.discount_total, 0);
   assert.equal(order.status, 'pending');
@@ -128,13 +129,13 @@ test('hidden-field tampering cannot change price, totals, status or order number
 });
 
 test('cart rejects fractional, negative, zero-in-add, huge and non-numeric quantities', async () => {
-  const v = variant(3);
+  const v = await variant(3);
   for (const q of ['1.5', '-3', '0', '999', 'abc', '1e3']) {
     const c = createClient(base);
     const t = await c.tokenFrom('/track');
     const r = await c.request('/cart/add', { method: 'POST', form: { _csrf: t, variant_id: v.id, quantity: q }, headers: { accept: 'application/json' } });
     assert.ok([400, 409].includes(r.status), `quantity ${q} gave ${r.status}`);
-    assert.equal(db.prepare('SELECT COUNT(*) AS c FROM cart_items WHERE quantity != CAST(quantity AS INTEGER) OR quantity < 1').get().c, 0);
+    assert.equal((await db.one('SELECT COUNT(*) AS c FROM cart_items WHERE quantity != CAST(quantity AS INTEGER) OR quantity < 1', [])).c, 0);
   }
   const c = createClient(base);
   const t = await c.tokenFrom('/track');
@@ -146,11 +147,11 @@ test('cart rejects fractional, negative, zero-in-add, huge and non-numeric quant
 });
 
 test('cart +/- buttons use a server-side step and a duplicated quantity field cannot break or bypass the cart', async () => {
-  const v = variant(5);
+  const v = await variant(5);
   const c = createClient(base);
   const t = await c.tokenFrom('/track');
   await c.request('/cart/add', { method: 'POST', form: { _csrf: t, variant_id: v.id, quantity: 1 } });
-  const qty = () => db.prepare('SELECT SUM(quantity) AS q FROM cart_items ci JOIN carts ca ON ca.id = ci.cart_id WHERE ci.variant_id = ? AND ci.quantity < 3 AND ca.id IN (SELECT id FROM carts)').get(v.id);
+  const qty = async () => (await db.one('SELECT SUM(quantity) AS q FROM cart_items ci JOIN carts ca ON ca.id = ci.cart_id WHERE ci.variant_id = ? AND ci.quantity < 3 AND ca.id IN (SELECT id FROM carts)', [v.id]));
   const post = (body) => c.request('/cart/update', { method: 'POST', body: `_csrf=${t}&variant_id=${v.id}&${body}`, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
   const cartQty = async () => Number((await c.request('/cart')).text.match(/name="quantity" value="(\d+)"/)?.[1] || 0);
   assert.equal(await cartQty(), 1);
@@ -165,24 +166,24 @@ test('cart +/- buttons use a server-side step and a duplicated quantity field ca
 });
 
 test('inactive and draft products cannot be bought, and unknown payment methods are refused', async () => {
-  const v = variant(1);
-  db.prepare("UPDATE products SET status = 'draft' WHERE id = ?").run(v.product_id);
+  const v = await variant(1);
+  (await db.run("UPDATE products SET status = 'draft' WHERE id = ?", [v.product_id]));
   try {
     const c = createClient(base);
     const t = await c.tokenFrom('/track');
     const r = await c.request('/cart/add', { method: 'POST', form: { _csrf: t, variant_id: v.id, quantity: 1 }, headers: { accept: 'application/json' } });
     assert.equal(r.status, 404);
   } finally {
-    db.prepare("UPDATE products SET status = 'active' WHERE id = ?").run(v.product_id);
+    (await db.run("UPDATE products SET status = 'active' WHERE id = ?", [v.product_id]));
   }
-  const before = db.prepare('SELECT COUNT(*) AS c FROM orders').get().c;
+  const before = (await db.one('SELECT COUNT(*) AS c FROM orders', [])).c;
   const { res } = await checkout(createClient(base), { payment_method: 'card' });
   assert.equal(res.status, 400);
-  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM orders').get().c, before);
+  assert.equal((await db.one('SELECT COUNT(*) AS c FROM orders', [])).c, before);
 });
 
 test('the cart belongs to the session: another session cannot touch it', async () => {
-  const v = variant(3);
+  const v = await variant(3);
   const a = createClient(base);
   const ta = await a.tokenFrom('/track');
   await a.request('/cart/add', { method: 'POST', form: { _csrf: ta, variant_id: v.id, quantity: 2 } });
@@ -191,12 +192,12 @@ test('the cart belongs to the session: another session cannot touch it', async (
   await b.request('/cart/remove', { method: 'POST', form: { _csrf: tb, variant_id: v.id } });
   const page = await a.request('/cart');
   assert.match(page.text, /data-value|cart/);
-  const count = db.prepare('SELECT SUM(quantity) AS q FROM cart_items WHERE variant_id = ? AND quantity = 2').get(v.id).q;
+  const count = (await db.one('SELECT SUM(quantity) AS q FROM cart_items WHERE variant_id = ? AND quantity = 2', [v.id])).q;
   assert.ok(count >= 2, 'the first session cart is intact');
 });
 
 test('a forged Referer cannot turn cart redirects into an open redirect', async () => {
-  const v = variant(1);
+  const v = await variant(1);
   const c = createClient(base);
   const t = await c.tokenFrom('/track');
   const r = await c.request('/cart/add', {
@@ -290,13 +291,15 @@ test('brute force: the per-IP limiter stops guessing, and an account locks after
   assert.ok(codes.includes(429), `statuses: ${codes}`);
 
   // A second admin; failures spread over many IPs are invisible to the IP limiter, so the account itself must lock.
-  db.prepare("INSERT INTO admins (email, password_hash, name, role) VALUES (?, ?, 'Second', 'admin')")
-    .run('second@test.local', bcrypt.hashSync('CorrectHorse-Battery-9', 4));
-  const ins = db.prepare("INSERT INTO audit_log (actor_type, action, meta, ip) VALUES ('admin', 'admin.login.failed', ?, ?)");
-  for (let i = 0; i < 10; i += 1) ins.run(JSON.stringify({ email: 'second@test.local' }), `10.0.0.${i}`);
+  await db.run("INSERT INTO admins (email, password_hash, name, role) VALUES (?, ?, 'Second', 'admin')",
+    ['second@test.local', bcrypt.hashSync('CorrectHorse-Battery-9', 4)]);
+  for (let i = 0; i < 10; i += 1) {
+    await db.run("INSERT INTO audit_log (actor_type, action, meta, ip) VALUES ('admin', 'admin.login.failed', ?, ?)",
+      [JSON.stringify({ email: 'second@test.local' }), `10.0.0.${i}`]);
+  }
   const locked = await adminClient('second@test.local', 'CorrectHorse-Battery-9');
   assert.equal(locked.loginStatus, 401, 'even the right password is refused while locked');
-  db.prepare("DELETE FROM audit_log WHERE action = 'admin.login.failed' AND meta LIKE '%second@test.local%'").run();
+  (await db.run("DELETE FROM audit_log WHERE action = 'admin.login.failed' AND meta LIKE '%second@test.local%'", []));
   const unlocked = await adminClient('second@test.local', 'CorrectHorse-Battery-9');
   assert.equal(unlocked.loginStatus, 302);
 });
@@ -311,18 +314,18 @@ test('there is no default admin: a fresh database without ADMIN_PASSWORD has no 
 
 test('admin actions only touch what they name: wrong product id cannot edit another product\'s variant or image', async () => {
   const admin = await adminClient();
-  const v = db.prepare('SELECT * FROM product_variants ORDER BY id LIMIT 1').get();
-  const other = db.prepare('SELECT id FROM products WHERE id != ? LIMIT 1').get(v.product_id).id;
+  const v = (await db.one('SELECT * FROM product_variants ORDER BY id LIMIT 1', []));
+  const other = (await db.one('SELECT id FROM products WHERE id != ? LIMIT 1', [v.product_id])).id;
   await admin.request(`/admin/products/${other}/variants/${v.id}`, { method: 'POST', form: { _csrf: admin.token, stock: '77', low_stock_threshold: '3' } });
-  assert.notEqual(db.prepare('SELECT stock FROM product_variants WHERE id = ?').get(v.id).stock, 77);
+  assert.notEqual((await db.one('SELECT stock FROM product_variants WHERE id = ?', [v.id])).stock, 77);
   const bad = await admin.request(`/admin/orders/1/status`, { method: 'POST', form: { _csrf: admin.token, status: 'hacked' } });
   assert.equal(bad.status, 302);
-  assert.ok(db.prepare('SELECT status FROM orders WHERE id = 1').get().status !== 'hacked');
+  assert.ok((await db.one('SELECT status FROM orders WHERE id = 1', [])).status !== 'hacked');
 });
 
 test('mass assignment: extra fields on product update and settings are ignored', async () => {
   const admin = await adminClient();
-  const p = db.prepare('SELECT * FROM products ORDER BY id LIMIT 1').get();
+  const p = (await db.one('SELECT * FROM products ORDER BY id LIMIT 1', []));
   await admin.request(`/admin/products/${p.id}`, {
     method: 'POST',
     form: {
@@ -330,18 +333,18 @@ test('mass assignment: extra fields on product update and settings are ignored',
       id: '9999', created_at: '2000-01-01', is_admin: '1',
     },
   });
-  const after = db.prepare('SELECT * FROM products WHERE id = ?').get(p.id);
+  const after = (await db.one('SELECT * FROM products WHERE id = ?', [p.id]));
   assert.equal(after.created_at, p.created_at);
-  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM products WHERE id = 9999').get().c, 0);
+  assert.equal((await db.one('SELECT COUNT(*) AS c FROM products WHERE id = 9999', [])).c, 0);
   await admin.request('/admin/settings', { method: 'POST', form: { _csrf: admin.token, instapay_address: 'vayro@instapay', instapay_name: 'VAYRO', evil_key: 'x' } });
-  assert.equal(db.prepare("SELECT COUNT(*) AS c FROM settings WHERE key = 'evil_key'").get().c, 0);
+  assert.equal((await db.one("SELECT COUNT(*) AS c FROM settings WHERE key = 'evil_key'", [])).c, 0);
 });
 
 /* ------------------------------------------------------------- uploads */
 
 async function transferCheckout(file, filename, type) {
   const c = createClient(base);
-  const v = variant(2);
+  const v = await variant(2);
   const token = await c.tokenFrom('/track');
   await c.request('/cart/add', { method: 'POST', form: { _csrf: token, variant_id: v.id, quantity: 1 } });
   const form = new FormData();
@@ -358,7 +361,7 @@ async function transferCheckout(file, filename, type) {
 }
 
 test('receipt upload: disguised or oversize files are refused and leave nothing on disk or in orders', async () => {
-  const orders0 = db.prepare('SELECT COUNT(*) AS c FROM orders').get().c;
+  const orders0 = (await db.one('SELECT COUNT(*) AS c FROM orders', [])).c;
   const cases = [
     ['script as png', Buffer.from('<?php system($_GET[1]); ?>'), 'shell.png', 'image/png'],
     ['html as jpeg', Buffer.from('<html><script>alert(1)</script></html>'), 'x.jpg', 'image/jpeg'],
@@ -372,7 +375,7 @@ test('receipt upload: disguised or oversize files are refused and leave nothing 
     assert.equal(res.status, 400, `${label} -> ${res.status}`);
     assert.equal(after, before, `${label} left a file behind`);
   }
-  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM orders').get().c, orders0);
+  assert.equal((await db.one('SELECT COUNT(*) AS c FROM orders', [])).c, orders0);
 });
 
 test('a genuine receipt is stored privately; only an admin can fetch it; the public cannot', async () => {
@@ -380,7 +383,7 @@ test('a genuine receipt is stored privately; only an admin can fetch it; the pub
   assert.equal(res.status, 302);
   assert.equal(after, before + 1);
   const number = res.location.split('?')[0].split('/').pop();
-  const order = db.prepare('SELECT * FROM orders WHERE order_number = ?').get(number);
+  const order = (await db.one('SELECT * FROM orders WHERE order_number = ?', [number]));
   assert.match(order.transfer_proof, /^\d+-[a-f0-9]{16}\.png$/, 'filename is server generated, the client name is dropped');
   for (const url of [`/uploads/${order.transfer_proof}`, `/static/${order.transfer_proof}`, `/uploads/../data/store.db`]) {
     assert.notEqual((await c.request(url)).status, 200, url);
@@ -395,7 +398,7 @@ test('a genuine receipt is stored privately; only an admin can fetch it; the pub
 
 test('a COD order cannot smuggle a receipt in; the file is dropped', async () => {
   const c = createClient(base);
-  const v = variant(2);
+  const v = await variant(2);
   const token = await c.tokenFrom('/track');
   await c.request('/cart/add', { method: 'POST', form: { _csrf: token, variant_id: v.id, quantity: 1 } });
   const form = new FormData();
@@ -414,7 +417,7 @@ test('XSS: hostile customer text is escaped on the order page, admin page and in
   const c = createClient(base);
   const { number } = await checkout(c, { name: `Eve ${payload}`.slice(0, 80), street: `${payload} شارع`, notes: payload, city: payload });
   assert.ok(number);
-  const order = db.prepare('SELECT id FROM orders WHERE order_number = ?').get(number);
+  const order = (await db.one('SELECT id FROM orders WHERE order_number = ?', [number]));
   const admin = await adminClient();
   const pages = [await c.request(`/order/${number}`), await admin.request(`/admin/orders/${order.id}`),
     await admin.request(`/admin/orders/${order.id}/invoice`), await admin.request('/admin/orders'), await admin.request('/admin')];
@@ -445,12 +448,12 @@ test('XSS and SQL injection through search, filters, coupon and admin search do 
     assert.ok(r.status < 500, `${u} -> ${r.status}`);
     assert.ok(!r.text.includes('<script>alert(1)'));
   }
-  assert.ok(db.prepare('SELECT COUNT(*) AS c FROM orders').get().c > 0, 'tables intact');
+  assert.ok((await db.one('SELECT COUNT(*) AS c FROM orders', [])).c > 0, 'tables intact');
 });
 
 test('product descriptions with HTML are escaped on the storefront', async () => {
   const admin = await adminClient();
-  const p = db.prepare("SELECT * FROM products WHERE status = 'active' ORDER BY id LIMIT 1").get();
+  const p = (await db.one("SELECT * FROM products WHERE status = 'active' ORDER BY id LIMIT 1", []));
   await admin.request(`/admin/products/${p.id}`, {
     method: 'POST',
     form: { _csrf: admin.token, name: p.name, sku: p.sku, slug: p.slug, category_id: p.category_id, base_price: String(p.base_price / 100), description: '<script>alert(7)</script>', status: 'active' },

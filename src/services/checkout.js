@@ -173,7 +173,7 @@ async function placeOrder(cartId, input, { ip = null, proofPath = null } = {}) {
       await t.run('DELETE FROM cart_items WHERE cart_id = ?', [cartId]);
       await t.run('UPDATE carts SET coupon_code = NULL, customer_id = ? WHERE id = ?', [customer.id, cartId]);
 
-      await log({
+      await log({ client: t,
         actorType: 'customer', actorId: customer.id, action: 'order.placed',
         entity: 'order', entityId: orderId,
         meta: { orderNumber, total, items: items.length, paymentMethod: form.payment_method }, ip,

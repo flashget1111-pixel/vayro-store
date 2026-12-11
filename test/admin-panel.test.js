@@ -14,7 +14,7 @@ test.before(async () => {
 
 test.after(() => server.close());
 
-const product = () => db.prepare("SELECT * FROM products WHERE slug = 'oversize-satar'").get();
+const product = async () => (await db.one("SELECT * FROM products WHERE slug = 'oversize-satar'", []));
 
 async function adminClient() {
   const client = createClient(base);
@@ -25,51 +25,51 @@ async function adminClient() {
 
 test('a price can be changed straight from the products list', async () => {
   const client = await adminClient();
-  const before = product();
+  const before = (await product());
   const token = await client.tokenFrom('/admin/products');
   const res = await client.request(`/admin/products/${before.id}/price`, {
     method: 'POST', form: { _csrf: token, base_price: '450.00', sale_price: '399.00' },
   });
   assert.equal(res.status, 302);
-  const after = product();
+  const after = (await product());
   assert.equal(after.base_price, 45000);
   assert.equal(after.sale_price, 39900);
 });
 
 test('a price that is not a number is refused and nothing changes', async () => {
   const client = await adminClient();
-  const before = product();
+  const before = (await product());
   const token = await client.tokenFrom('/admin/products');
   await client.request(`/admin/products/${before.id}/price`, { method: 'POST', form: { _csrf: token, base_price: 'abc', sale_price: '' } });
-  assert.equal(product().base_price, before.base_price);
+  assert.equal((await product()).base_price, before.base_price);
 });
 
 test('several orders change status together', async () => {
   const client = await adminClient();
-  const ids = db.prepare("SELECT id FROM orders ORDER BY id LIMIT 2").all().map((r) => r.id);
+  const ids = (await db.many("SELECT id FROM orders ORDER BY id LIMIT 2", [])).map((r) => r.id);
   assert.ok(ids.length >= 2, 'the demo data has at least two orders');
   const token = await client.tokenFrom('/admin/orders');
   const res = await client.request('/admin/orders/bulk', {
     method: 'POST', form: { _csrf: token, ids: ids.map(String), status: 'shipped' },
   });
   assert.equal(res.status, 302);
-  const after = db.prepare(`SELECT status FROM orders WHERE id IN (${ids.join(',')})`).all();
+  const after = (await db.many(`SELECT status FROM orders WHERE id IN (${ids.join(',')})`, []));
   assert.equal(after.length, ids.length);
   for (const row of after) assert.equal(row.status, 'shipped');
 });
 
 test('deleting a product that sits in orders is refused cleanly', async () => {
   const client = await adminClient();
-  const used = db.prepare('SELECT product_id FROM order_items LIMIT 1').get().product_id;
+  const used = (await db.one('SELECT product_id FROM order_items LIMIT 1', [])).product_id;
   const token = await client.tokenFrom('/admin/products');
   const res = await client.request(`/admin/products/${used}/delete`, { method: 'POST', form: { _csrf: token } });
   assert.equal(res.status, 302);
-  assert.ok(db.prepare('SELECT id FROM products WHERE id = ?').get(used), 'product must still exist');
+  assert.ok((await db.one('SELECT id FROM products WHERE id = ?', [used])), 'product must still exist');
 });
 
 test('shipping costs are saved per governorate', async () => {
   const client = await adminClient();
-  const zone = db.prepare('SELECT * FROM shipping_zones ORDER BY id LIMIT 1').get();
+  const zone = (await db.one('SELECT * FROM shipping_zones ORDER BY id LIMIT 1', []));
   const token = await client.tokenFrom('/admin/shipping');
   const res = await client.request('/admin/shipping', {
     method: 'POST',
@@ -82,7 +82,7 @@ test('shipping costs are saved per governorate', async () => {
     },
   });
   assert.equal(res.status, 302);
-  const after = db.prepare('SELECT * FROM shipping_zones WHERE id = ?').get(zone.id);
+  const after = (await db.one('SELECT * FROM shipping_zones WHERE id = ?', [zone.id]));
   assert.equal(after.cost, 7550);
   assert.equal(after.free_over, 120000);
   assert.equal(after.eta_max_days, 3);
@@ -95,18 +95,18 @@ test('the brand name from the panel shows on the storefront', async () => {
   assert.equal(res.status, 302);
   const shop = await createClient(base).request('/');
   assert.match(shop.text, /VAYRO TEST/);
-  db.prepare("UPDATE settings SET value = 'VAYRO' WHERE key = 'brand_name'").run();
+  (await db.run("UPDATE settings SET value = 'VAYRO' WHERE key = 'brand_name'", []));
 });
 
 test('a category can be added and removed from the panel', async () => {
   const client = await adminClient();
   const token = await client.tokenFrom('/admin/site');
   await client.request('/admin/site/categories', { method: 'POST', form: { _csrf: token, name: 'تصنيف تجربة' } });
-  const created = db.prepare("SELECT id FROM categories WHERE name = 'تصنيف تجربة'").get();
+  const created = (await db.one("SELECT id FROM categories WHERE name = 'تصنيف تجربة'", []));
   assert.ok(created);
   const token2 = await client.tokenFrom('/admin/site');
   await client.request(`/admin/site/categories/${created.id}/delete`, { method: 'POST', form: { _csrf: token2 } });
-  assert.equal(db.prepare('SELECT id FROM categories WHERE id = ?').get(created.id), undefined);
+  assert.equal((await db.one('SELECT id FROM categories WHERE id = ?', [created.id])), undefined);
 });
 
 test('CSV export carries Arabic and an Excel-friendly BOM', async () => {

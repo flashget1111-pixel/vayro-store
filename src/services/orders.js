@@ -123,7 +123,7 @@ async function updateStatus(id, status, { adminId = null, ip = null, note = '' }
     if (note) {
       await t.run('INSERT INTO order_notes (order_id, admin_id, body) VALUES (?, ?, ?)', [id, adminId, note]);
     }
-    await log({ actorType: 'admin', actorId: adminId, action: 'order.status', entity: 'order', entityId: id,
+    await log({ client: t, actorType: 'admin', actorId: adminId, action: 'order.status', entity: 'order', entityId: id,
       meta: { from: order.status, to: status, orderNumber: order.order_number }, ip });
     return { changed: true, from: order.status, to: status, order: { ...order, status } };
   });
