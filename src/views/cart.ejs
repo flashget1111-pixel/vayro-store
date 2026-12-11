@@ -1,0 +1,96 @@
+<%- include('partials/head', { title: title }) %>
+<%- include('partials/header') %>
+<main id="main" class="container cart-page">
+  <h1 class="page-title">السلة</h1>
+  <% if (!cart.items.length) { %>
+    <div class="empty">
+      <h2>السلة فاضية</h2>
+      <p>لسه مفيش حاجة في السلة. اختار تيشيرت وابدأ.</p>
+      <a class="btn btn--primary" href="/shop">اتفرج على المنتجات</a>
+    </div>
+  <% } else { %>
+    <div class="cart-layout">
+      <div class="cart-items">
+        <% cart.items.forEach(function (item) { %>
+          <div class="cart-item <%= item.unavailable || item.stock_short ? 'is-issue' : '' %>">
+            <a class="cart-item__media" href="/product/<%= item.product_slug %>">
+              <img src="<%= item.image %>" alt="<%= item.product_name %>" width="160" height="200" loading="lazy">
+            </a>
+            <div class="cart-item__info">
+              <a class="cart-item__name" href="/product/<%= item.product_slug %>"><%= item.product_name %></a>
+              <p class="cart-item__variant"><%= item.color_name %> / <%= item.size_code %></p>
+              <p class="cart-item__sku">كود: <%= item.sku %></p>
+              <% if (item.unavailable) { %>
+                <p class="cart-item__warn">المنتج ده مش متاح دلوقتي. شيله من السلة.</p>
+              <% } else if (item.stock_short) { %>
+                <p class="cart-item__warn">المتاح <%= item.stock %> بس، قلّل الكمية.</p>
+              <% } %>
+              <form class="cart-item__qty" action="/cart/update" method="post" data-cart-form>
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <input type="hidden" name="variant_id" value="<%= item.variant_id %>">
+                <div class="qty">
+                  <button type="submit" name="step" value="-1" aria-label="أقل">−</button>
+                  <input type="number" name="quantity" value="<%= item.quantity %>" min="1" max="20" aria-label="الكمية">
+                  <button type="submit" name="step" value="1" aria-label="أكتر">+</button>
+                </div>
+              </form>
+            </div>
+            <div class="cart-item__side">
+              <span class="cart-item__price"><%= fmt(item.line_total) %></span>
+              <span class="cart-item__unit"><%= fmt(item.unit_price) %> للقطعة</span>
+              <form action="/cart/remove" method="post" data-cart-form>
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <input type="hidden" name="variant_id" value="<%= item.variant_id %>">
+                <button class="link-btn link-btn--danger" type="submit">شيله</button>
+              </form>
+            </div>
+          </div>
+        <% }); %>
+      </div>
+
+      <aside class="summary">
+        <h2>ملخص الطلب</h2>
+        <dl class="summary__rows">
+          <div><dt>الإجمالي الفرعي</dt><dd><%= fmt(cart.subtotal) %></dd></div>
+          <% if (cart.discount) { %><div class="is-discount"><dt>الخصم</dt><dd>− <%= fmt(cart.discount) %></dd></div><% } %>
+          <div><dt>الشحن</dt><dd>بيتحسب في الخطوة الجاية</dd></div>
+        </dl>
+
+        <div class="coupon">
+          <% if (cart.coupon) { %>
+            <div class="coupon__applied">
+              <span>كود <strong><%= cart.coupon.code %></strong> متطبق</span>
+              <form action="/cart/coupon/remove" method="post">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button class="link-btn" type="submit">شيله</button>
+              </form>
+            </div>
+          <% } else { %>
+            <form action="/cart/coupon" method="post" class="coupon__form">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <label class="sr-only" for="coupon-code">كود الخصم</label>
+              <input id="coupon-code" type="text" name="code" placeholder="كود الخصم" maxlength="30" autocomplete="off">
+              <button class="btn btn--ghost" type="submit">تطبيق</button>
+            </form>
+            <% if (cart.couponError) { %><p class="field__error"><%= cart.couponError %></p><% } %>
+          <% } %>
+        </div>
+
+        <div class="summary__total">
+          <span>الإجمالي</span>
+          <strong><%= fmt(cart.subtotal - cart.discount) %></strong>
+        </div>
+        <p class="summary__note">+ مصاريف الشحن حسب المحافظة</p>
+
+        <% if (cart.hasIssues) { %>
+          <p class="field__error">عدّل الكميات اللي عليها مشكلة قبل ما تكمل.</p>
+          <button class="btn btn--primary btn--block" type="button" disabled>إتمام الطلب</button>
+        <% } else { %>
+          <a class="btn btn--primary btn--block btn--lg" href="/checkout">إتمام الطلب</a>
+        <% } %>
+        <a class="summary__continue" href="/shop">أو كمّل تسوق</a>
+      </aside>
+    </div>
+  <% } %>
+</main>
+<%- include('partials/footer') %>

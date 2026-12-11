@@ -1,0 +1,118 @@
+<%- include('../partials/head', { title: title }) %>
+<%- include('../partials/header') %>
+<main id="main" class="container order-page">
+  <% if (justPlaced) { %>
+    <div class="order-hero">
+      <span class="order-hero__icon">✓</span>
+      <div>
+        <h1>وصلنا طلبك</h1>
+        <% if (order.payment_method === 'cod') { %>
+          <p>هنكلمك على <%= order.phone %> لتأكيد الطلب قبل الشحن. الدفع عند الاستلام.</p>
+        <% } else { %>
+          <p>الطلب بانتظار مراجعة التحويل. لسه مش مؤكد.</p>
+        <% } %>
+      </div>
+    </div>
+  <% } else { %>
+    <h1 class="page-title">الطلب <%= order.order_number %></h1>
+  <% } %>
+
+  <div class="order-layout">
+    <section class="panel">
+      <div class="order-head">
+        <div>
+          <p class="muted">رقم الطلب</p>
+          <strong class="order-number"><%= order.order_number %></strong>
+        </div>
+        <span class="status status--<%= statusMeta(order.status).tone %>"><%= statusMeta(order.status).label %></span>
+      </div>
+
+      <% if (order.status === 'awaiting_transfer') { %>
+        <div class="transfer-box">
+          <h2>الطلب محجوز بس مش مؤكد لسه</h2>
+          <p>المبلغ المطلوب: <strong><%= fmt(order.grand_total) %></strong>. لو حوّلت خلاص، ما تحوّلش تاني. الكميات محجوزة لحد ما نراجع.</p>
+          <% if (destination) { %>
+            <dl class="transfer-dest-list">
+              <div><dt><%= order.payment_method === 'instapay' ? 'إنستاباي' : (destination.provider || 'محفظة إلكترونية') %></dt>
+                   <dd dir="ltr"><%= order.payment_method === 'instapay' ? destination.address : destination.number %></dd></div>
+              <div><dt>الاسم</dt><dd><%= destination.name %></dd></div>
+              <div><dt>المرجع</dt><dd dir="ltr"><%= order.order_number %></dd></div>
+            </dl>
+          <% } else { %>
+            <p>لو لسه محوّلتش، اتأكد من بيانات الاستلام مع المتجر الأول.</p>
+          <% } %>
+          <p class="muted"><%= (destination && destination.note) ? destination.note : 'اكتب رقم الطلب في خانة المرجع عشان نلاقي التحويل بسرعة.' %></p>
+          <% if (order.sender_name) { %>
+            <p class="muted">بيانات التحويل اللي سجلتها: الاسم <strong><%= order.sender_name %></strong>
+              <% if (order.sender_phone) { %>من <span dir="ltr"><%= order.sender_phone %></span><% } %>
+              <% if (order.payment_reference) { %>— مرجع <span dir="ltr"><%= order.payment_reference %></span><% } %>.</p>
+          <% } %>
+          <% if (order.transfer_proof) { %>
+            <p class="muted">صورة التحويل وصلتنا.</p>
+          <% } else { %>
+            <p class="muted">لو عندك إثبات للتحويل، احتفظ بيه وبِرقم الطلب لحد ما نراجع.</p>
+          <% } %>
+          <p class="small">الطلب مش هيتشحن قبل تأكيد التحويل. لو التحويل مش وصل، الطلب بيترفض والكميات بترجع للمخزون.</p>
+        </div>
+      <% } %>
+
+      <ul class="timeline">
+        <% var flow = order.payment_method === 'cod'
+             ? ['pending', 'confirmed', 'processing', 'shipped', 'delivered']
+             : ['awaiting_transfer', 'confirmed', 'processing', 'shipped', 'delivered'];
+           var currentIndex = flow.indexOf(order.status); %>
+        <% flow.forEach(function (s, i) { %>
+          <li class="<%= currentIndex >= i ? 'is-done' : '' %> <%= order.status === s ? 'is-current' : '' %>">
+            <span class="timeline__dot"></span>
+            <span><%= statusMeta(s).label %></span>
+          </li>
+        <% }); %>
+        <% if (order.status === 'cancelled' || order.status === 'rejected') { %>
+          <li class="is-current"><span class="timeline__dot"></span><span><%= statusMeta(order.status).label %></span></li>
+        <% } %>
+      </ul>
+
+      <h2>المنتجات</h2>
+      <table class="table">
+        <thead><tr><th>المنتج</th><th>المقاس</th><th>الكمية</th><th>السعر</th></tr></thead>
+        <tbody>
+          <% order.items.forEach(function (item) { %>
+            <tr>
+              <td><%= item.product_name %></td>
+              <td><%= item.variant_label %></td>
+              <td><%= item.quantity %></td>
+              <td><%= fmt(item.line_total) %></td>
+            </tr>
+          <% }); %>
+        </tbody>
+      </table>
+
+      <h2>عنوان التوصيل</h2>
+      <p class="address">
+        <%= order.customer_name %><br>
+        <%= order.street %><% if (order.building) { %>، <%= order.building %><% } %><br>
+        <%= order.city %>، <%= order.governorate %><br>
+        <%= order.phone %>
+      </p>
+      <% if (order.customer_notes) { %><p class="muted">ملاحظاتك: <%= order.customer_notes %></p><% } %>
+    </section>
+
+    <aside class="summary">
+      <h2>الفاتورة</h2>
+      <dl class="summary__rows">
+        <div><dt>الإجمالي الفرعي</dt><dd><%= fmt(order.subtotal) %></dd></div>
+        <% if (order.discount_total) { %><div class="is-discount"><dt>خصم <%= order.coupon_code ? '(' + order.coupon_code + ')' : '' %></dt><dd>− <%= fmt(order.discount_total) %></dd></div><% } %>
+        <div><dt>الشحن</dt><dd><%= order.shipping_total === 0 ? 'مجاني' : fmt(order.shipping_total) %></dd></div>
+        <div><dt>طريقة الدفع</dt><dd><%= paymentMethodLabel(order.payment_method) %></dd></div>
+        <div><dt>حالة الدفع</dt><dd><%= paymentLabel(order.payment_status) %></dd></div>
+      </dl>
+      <div class="summary__total"><span>الإجمالي</span><strong><%= fmt(order.grand_total) %></strong></div>
+      <% if (order.tracking_number) { %>
+        <p class="tracking">رقم التتبع: <strong><%= order.tracking_number %></strong></p>
+      <% } %>
+      <p class="summary__note">اتفضل احتفظ برقم الطلب: <strong><%= order.order_number %></strong>. تقدر تتابع حالته من صفحة <a href="/track">تتبع الطلب</a> برقم الموبايل.</p>
+      <a class="btn btn--ghost btn--block" href="/shop">كمّل تسوق</a>
+    </aside>
+  </div>
+</main>
+<%- include('../partials/footer') %>

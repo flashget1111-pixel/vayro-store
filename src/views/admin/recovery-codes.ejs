@@ -1,0 +1,13 @@
+<%- include('partials/head', { title: title }) %>
+<main class="admin-login">
+  <div class="admin-login__card admin-login__card--wide">
+    <span class="brand__mark brand__mark--lg"><%= brand.name %><span class="brand__dot">.</span></span>
+    <h1><%= first ? 'التحقق بخطوتين اتفعّل' : 'أكواد استرداد جديدة' %></h1>
+    <div class="alert alert--error">احفظ الأكواد دي دلوقتي في مكان آمن. بتظهر مرة واحدة بس، وكل كود يشتغل مرة واحدة. هتحتاجها لو ضاع الموبايل.</div>
+    <ul class="recovery-list mono" dir="ltr">
+      <% codes.forEach(function (c) { %><li><%= c %></li><% }) %>
+    </ul>
+    <a class="btn btn--primary btn--block" href="/admin">حفظتها، كمّل للوحة التحكم</a>
+  </div>
+</main>
+<%- include('partials/foot') %>

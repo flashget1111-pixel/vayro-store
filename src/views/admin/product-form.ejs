@@ -1,0 +1,148 @@
+<%- include('partials/head', { title: title }) %>
+<div class="admin-shell">
+  <%- include('partials/nav', { active: active }) %>
+  <main class="admin-main">
+    <%- include('../partials/flash') %>
+    <header class="admin-head">
+      <div>
+        <a class="link-btn" href="/admin/products">← كل المنتجات</a>
+        <h1><%= product ? product.name : 'منتج جديد' %></h1>
+      </div>
+      <% if (product) { %>
+        <div class="admin-head__actions">
+          <a class="btn btn--ghost" href="/product/<%= product.slug %>" target="_blank" rel="noopener">عرض في المتجر ↗</a>
+          <form action="/admin/products/<%= product.id %>/status" method="post">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="status" value="<%= product.status === 'active' ? 'draft' : 'active' %>">
+            <button class="btn btn--ghost" type="submit"><%= product.status === 'active' ? 'إخفاء من المتجر' : 'نشر في المتجر' %></button>
+          </form>
+        </div>
+      <% } %>
+    </header>
+
+    <% if (errors._form) { %><div class="alert alert--error"><%= errors._form %></div><% } %>
+
+    <form class="panel" method="post" action="<%= product ? '/admin/products/' + product.id : '/admin/products' %>">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <h2>بيانات المنتج</h2>
+      <div class="form-grid">
+        <div class="field field--wide <%= errors.name ? 'has-error' : '' %>">
+          <label for="name">اسم المنتج</label>
+          <input id="name" name="name" value="<%= values.name || '' %>" required minlength="3" maxlength="120">
+          <% if (errors.name) { %><p class="field__error"><%= errors.name %></p><% } %>
+        </div>
+        <div class="field <%= errors.sku ? 'has-error' : '' %>">
+          <label for="sku">كود المنتج (SKU)</label>
+          <input id="sku" name="sku" value="<%= values.sku || '' %>" required maxlength="40">
+          <% if (errors.sku) { %><p class="field__error"><%= errors.sku %></p><% } %>
+        </div>
+        <div class="field <%= errors.slug ? 'has-error' : '' %>">
+          <label for="slug">رابط المنتج (إنجليزي)</label>
+          <input id="slug" name="slug" value="<%= values.slug || '' %>" maxlength="120" placeholder="oversize-black-tee">
+          <% if (errors.slug) { %><p class="field__error"><%= errors.slug %></p><% } %>
+        </div>
+        <div class="field <%= errors.category_id ? 'has-error' : '' %>">
+          <label for="category_id">التصنيف</label>
+          <select id="category_id" name="category_id" required>
+            <option value="">اختار</option>
+            <% categories.forEach(function (c) { %>
+              <option value="<%= c.id %>" <%= String(values.category_id) === String(c.id) ? 'selected' : '' %>><%= c.name %></option>
+            <% }); %>
+          </select>
+          <% if (errors.category_id) { %><p class="field__error"><%= errors.category_id %></p><% } %>
+        </div>
+        <div class="field <%= errors.base_price ? 'has-error' : '' %>">
+          <label for="base_price">السعر (ج.م)</label>
+          <input id="base_price" name="base_price" value="<%= values.base_price ? (values.base_price / 100) : '' %>" inputmode="decimal" required>
+          <% if (errors.base_price) { %><p class="field__error"><%= errors.base_price %></p><% } %>
+        </div>
+        <div class="field <%= errors.sale_price ? 'has-error' : '' %>">
+          <label for="sale_price">سعر بعد الخصم (اختياري)</label>
+          <input id="sale_price" name="sale_price" value="<%= values.sale_price ? (values.sale_price / 100) : '' %>" inputmode="decimal">
+          <% if (errors.sale_price) { %><p class="field__error"><%= errors.sale_price %></p><% } %>
+        </div>
+        <div class="field">
+          <label for="material">القماش / الوزن</label>
+          <input id="material" name="material" value="<%= values.material || '' %>" maxlength="160">
+        </div>
+        <div class="field field--wide">
+          <label for="description">الوصف</label>
+          <textarea id="description" name="description" rows="5" maxlength="4000"><%= values.description || '' %></textarea>
+        </div>
+        <div class="field">
+          <label class="check"><input type="checkbox" name="is_featured" value="1" <%= values.is_featured ? 'checked' : '' %>> منتج مميز</label>
+        </div>
+        <div class="field">
+          <label for="status">الحالة</label>
+          <select id="status" name="status">
+            <option value="active" <%= values.status === 'active' ? 'selected' : '' %>>نشط</option>
+            <option value="draft" <%= values.status === 'draft' ? 'selected' : '' %>>مسودة</option>
+            <option value="archived" <%= values.status === 'archived' ? 'selected' : '' %>>مؤرشف</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn--primary" type="submit"><%= product ? 'حفظ التعديلات' : 'إنشاء المنتج' %></button>
+      </div>
+    </form>
+
+    <% if (product) { %>
+      <section class="panel">
+        <h2>الصور</h2>
+        <div class="image-grid">
+          <% product.images.forEach(function (img) { %>
+            <div class="image-tile">
+              <img src="<%= img.path %>" alt="<%= img.alt %>" loading="lazy">
+              <form action="/admin/products/<%= product.id %>/images/<%= img.id %>/delete" method="post">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button class="image-tile__delete" type="submit" aria-label="احذف الصورة">×</button>
+              </form>
+            </div>
+          <% }); %>
+          <% if (!product.images.length) { %><p class="muted">مفيش صور. ارفع صورة واحدة على الأقل.</p><% } %>
+        </div>
+        <form class="upload-form" action="/admin/products/<%= product.id %>/images?_csrf=<%= csrfToken %>" method="post" enctype="multipart/form-data">
+          <input type="file" name="images" accept="image/jpeg,image/png,image/webp,image/avif" multiple required>
+          <button class="btn btn--ghost" type="submit">ارفع الصور</button>
+        </form>
+        <p class="muted">JPG / PNG / WebP / AVIF، حد أقصى ٤ ميجا للصورة، ٦ صور في المرة.</p>
+      </section>
+
+      <section class="panel" id="variants">
+        <h2>المقاسات والمخزون</h2>
+        <p class="muted">كل صف = لون + مقاس، وله مخزونه الخاص. أي تعديل بيتسجل في حركة المخزون.</p>
+        <table class="table table--compact">
+          <thead><tr><th>اللون</th><th>المقاس</th><th>الكود</th><th>المخزون</th><th>سعر خاص (ج.م)</th><th>حد التنبيه</th><th></th></tr></thead>
+          <tbody>
+            <% product.variants.forEach(function (v) { %>
+              <tr>
+                <td><span class="swatch" style="--swatch: <%= v.color_hex %>"></span> <%= v.color_name %></td>
+                <td><%= v.size_code %></td>
+                <td class="muted mono"><%= v.sku %></td>
+                <td colspan="4">
+                  <form class="inline-form" action="/admin/products/<%= product.id %>/variants/<%= v.id %>" method="post">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <input type="number" name="stock" value="<%= v.stock %>" min="0" max="100000" aria-label="المخزون" class="input-sm">
+                    <input type="text" name="price_override" value="<%= v.price_override ? (v.price_override / 100) : '' %>" placeholder="—" aria-label="سعر خاص" class="input-sm">
+                    <input type="number" name="low_stock_threshold" value="<%= v.low_stock_threshold %>" min="0" max="999" aria-label="حد التنبيه" class="input-sm">
+                    <button class="btn btn--ghost btn--sm" type="submit">حفظ</button>
+                  </form>
+                </td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="panel panel--danger">
+        <h2>حذف المنتج</h2>
+        <p class="muted">الحذف نهائي. لو المنتج موجود في طلبات قديمة، النظام هيمنع الحذف ويقترح أرشفته.</p>
+        <form action="/admin/products/<%= product.id %>/delete" method="post" data-confirm="متأكد إنك عايز تمسح المنتج؟">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button class="btn btn--danger" type="submit">امسح المنتج</button>
+        </form>
+      </section>
+    <% } %>
+  </main>
+</div>
+<%- include('partials/foot') %>

@@ -1,0 +1,42 @@
+<%- include('partials/head', { title: title }) %>
+<div class="admin-shell">
+  <%- include('partials/nav', { active: active }) %>
+  <main class="admin-main">
+    <%- include('../partials/flash') %>
+    <header class="admin-head"><h1>الطلبات</h1><span class="muted"><%= result.total %> طلب</span></header>
+
+    <form class="toolbar" method="get" action="/admin/orders">
+      <input type="search" name="q" value="<%= q %>" placeholder="رقم الطلب، اسم العميل، أو الموبايل">
+      <select name="status">
+        <option value="">كل الحالات</option>
+        <% Object.keys(ORDER_STATUS).forEach(function (key) { %>
+          <option value="<%= key %>" <%= status === key ? 'selected' : '' %>><%= ORDER_STATUS[key].label %></option>
+        <% }); %>
+      </select>
+      <button class="btn btn--ghost" type="submit">بحث</button>
+    </form>
+
+    <div class="panel">
+      <table class="table">
+        <thead><tr><th>الطلب</th><th>العميل</th><th>المحافظة</th><th>القطع</th><th>الإجمالي</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead>
+        <tbody>
+          <% result.rows.forEach(function (o) { %>
+            <tr>
+              <td><a class="mono" href="/admin/orders/<%= o.id %>"><%= o.order_number %></a></td>
+              <td><%= o.customer_name %><br><span class="muted mono"><%= o.phone %></span></td>
+              <td class="muted"><%= o.governorate %></td>
+              <td><%= o.item_count %></td>
+              <td><%= fmt(o.grand_total) %></td>
+              <td><span class="status status--<%= statusMeta(o.status).tone %>"><%= statusMeta(o.status).label %></span></td>
+              <td class="muted"><%= fmtDate(o.placed_at, { dateOnly: true }) %></td>
+              <td><a class="link-btn" href="/admin/orders/<%= o.id %>">تفاصيل</a></td>
+            </tr>
+          <% }); %>
+          <% if (!result.rows.length) { %><tr><td colspan="8" class="muted">مفيش طلبات بالبحث ده.</td></tr><% } %>
+        </tbody>
+      </table>
+    </div>
+    <%- include('../partials/pagination', { page: result.page, pages: result.pages, baseQuery: 'q=' + encodeURIComponent(q) + '&status=' + encodeURIComponent(status) + '&' }) %>
+  </main>
+</div>
+<%- include('partials/foot') %>

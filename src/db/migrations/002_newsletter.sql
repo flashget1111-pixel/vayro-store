@@ -1,0 +1,5 @@
+CREATE TABLE newsletter_subscribers (
+  id         INTEGER PRIMARY KEY,
+  email      TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

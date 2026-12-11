@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" width="800" height="1000" role="img" aria-label="تيشيرت أوفرسايز «موجة»">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f2eee6"/><stop offset="1" stop-color="#e4ded2"/>
+    </linearGradient>
+    <linearGradient id="fabric" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#617051"/><stop offset="0.55" stop-color="#4B5A3B"/><stop offset="1" stop-color="#314021"/>
+    </linearGradient>
+    <radialGradient id="vignette" cx="0.5" cy="0.4" r="0.75">
+      <stop offset="0.6" stop-color="rgba(0,0,0,0)"/><stop offset="1" stop-color="rgba(0,0,0,0.10)"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="1000" fill="url(#bg)"/>
+  <rect width="800" height="1000" fill="url(#vignette)"/>
+  <ellipse cx="404" cy="944" rx="250" ry="22" fill="rgba(0,0,0,0.28)"/>
+  <g>
+    <path d="M300 118 L352 94 C372 132 428 132 448 94 L500 118
+  L700 202 L652 352 L592 320 L592 858 C592 880 576 894 554 894
+  L246 894 C224 894 208 880 208 858 L208 320 L148 352 L100 202 Z" fill="url(#fabric)"/>
+    <path d="M300 118 L352 94 C372 132 428 132 448 94 L500 118
+  L700 202 L652 352 L592 320 L592 858 C592 880 576 894 554 894
+  L246 894 C224 894 208 880 208 858 L208 320 L148 352 L100 202 Z" fill="none" stroke="#1e2d0e" stroke-opacity="0.35" stroke-width="3"/>
+    <path d="M352 96 C372 136 428 136 448 96" fill="none" stroke="#142304" stroke-opacity="0.55" stroke-width="10"/>
+    <path d="M300 122 L250 300" stroke="#233213" stroke-opacity="0.22" stroke-width="3" fill="none"/>
+    <path d="M500 122 L550 300" stroke="#233213" stroke-opacity="0.22" stroke-width="3" fill="none"/>
+    <path d="M230 846 q170 20 340 0" stroke="#233213" stroke-opacity="0.22" stroke-width="3" fill="none"/>
+    <path d="M330 320 q-30 230 -8 520" stroke="#000" stroke-opacity="0.05" stroke-width="16" fill="none"/>
+    <path d="M474 330 q26 230 6 500" stroke="#000" stroke-opacity="0.04" stroke-width="14" fill="none"/>
+  </g>
+  <g><g stroke="#1D2643" stroke-width="8" fill="none" stroke-linecap="round">
+        <path d="M270 340 q36 -30 72 0 t72 0 t72 0 t72 0"/>
+        <path d="M270 386 q36 -30 72 0 t72 0 t72 0 t72 0" opacity="0.75"/>
+        <path d="M270 432 q36 -30 72 0 t72 0 t72 0 t72 0" opacity="0.5"/>
+      </g>
+      <text x="400" y="510" text-anchor="middle" font-family="Cairo, sans-serif" font-size="32"
+        font-weight="700" fill="#1D2643">موجة</text></g>
+  <text x="60" y="60" font-family="Cairo, sans-serif" font-size="18" font-weight="800"
+    letter-spacing="6" fill="#111214" opacity="0.35">VAYRO</text>
+</svg>

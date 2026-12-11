@@ -1,0 +1,118 @@
+<%- include('partials/head', { title: title }) %>
+<div class="admin-shell">
+  <%- include('partials/nav', { active: active }) %>
+  <main class="admin-main">
+    <%- include('../partials/flash') %>
+    <header class="admin-head">
+      <div>
+        <h1>نظرة عامة</h1>
+        <p class="muted">آخر تحديث: <%= fmtDate(new Date().toISOString()) %></p>
+      </div>
+      <a class="btn btn--primary" href="/admin/products/new">+ منتج جديد</a>
+    </header>
+
+    <section class="stat-grid">
+      <div class="stat">
+        <span class="stat__label">إجمالي المبيعات</span>
+        <strong class="stat__value"><%= fmt(data.totals.revenue) %></strong>
+        <span class="stat__note">بدون الطلبات الملغية</span>
+      </div>
+      <div class="stat">
+        <span class="stat__label">عدد الطلبات</span>
+        <strong class="stat__value"><%= data.totals.orders %></strong>
+        <span class="stat__note"><%= data.pending %> جديد · <%= data.preparing %> قيد التجهيز</span>
+      </div>
+      <div class="stat">
+        <span class="stat__label">متوسط الطلب</span>
+        <strong class="stat__value"><%= fmt(Math.round(data.totals.aov)) %></strong>
+        <span class="stat__note">لكل طلب</span>
+      </div>
+      <div class="stat">
+        <span class="stat__label">العملاء</span>
+        <strong class="stat__value"><%= data.customers %></strong>
+        <span class="stat__note"><%= data.products %> منتج نشط</span>
+      </div>
+    </section>
+
+    <section class="admin-grid">
+      <div class="panel">
+        <div class="panel__head">
+          <h2>المبيعات آخر ١٤ يوم</h2>
+          <span class="muted">الإجمالي: <%= fmt(data.series.reduce(function (s, d) { return s + d.revenue; }, 0)) %></span>
+        </div>
+        <% var maxRevenue = Math.max.apply(null, data.series.map(function (d) { return d.revenue; }).concat([1])); %>
+        <div class="chart" role="img" aria-label="مخطط المبيعات اليومية">
+          <% data.series.forEach(function (d) { %>
+            <div class="chart__bar" title="<%= d.day %>: <%= fmt(d.revenue) %>">
+              <span class="chart__fill" style="height: <%= Math.max(2, Math.round((d.revenue / maxRevenue) * 100)) %>%"></span>
+              <span class="chart__label"><%= d.day.slice(8) %></span>
+            </div>
+          <% }); %>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel__head"><h2>الطلبات الجديدة</h2><a href="/admin/orders">كل الطلبات ←</a></div>
+        <table class="table table--compact">
+          <tbody>
+            <% data.recentOrders.forEach(function (o) { %>
+              <tr>
+                <td><a href="/admin/orders/<%= o.id %>"><%= o.order_number %></a></td>
+                <td><%= o.customer_name %></td>
+                <td><span class="status status--<%= statusMeta(o.status).tone %>"><%= statusMeta(o.status).label %></span></td>
+                <td><%= fmt(o.grand_total) %></td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="admin-grid">
+      <div class="panel">
+        <div class="panel__head"><h2>الأكثر مبيعاً</h2></div>
+        <table class="table table--compact">
+          <thead><tr><th>المنتج</th><th>قطع</th><th>إيراد</th></tr></thead>
+          <tbody>
+            <% data.topProducts.forEach(function (p) { %>
+              <tr><td><%= p.name %></td><td><%= p.units %></td><td><%= fmt(p.revenue) %></td></tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="panel">
+        <div class="panel__head"><h2>مخزون قارب يخلص</h2><a href="/admin/inventory">كل المخزون ←</a></div>
+        <table class="table table--compact">
+          <tbody>
+            <% lowStock.forEach(function (v) { %>
+              <tr>
+                <td><%= v.product_name %></td>
+                <td class="muted"><%= v.color_name %> / <%= v.size_code %></td>
+                <td><span class="badge <%= v.stock === 0 ? 'badge--out' : 'badge--warn' %>"><%= v.stock %></span></td>
+              </tr>
+            <% }); %>
+            <% if (!lowStock.length) { %><tr><td class="muted">كل حاجة متوفرة.</td></tr><% } %>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel__head"><h2>آخر العمليات</h2><a href="/admin/audit">السجل الكامل ←</a></div>
+      <table class="table table--compact">
+        <tbody>
+          <% audit.forEach(function (a) { %>
+            <tr>
+              <td class="muted"><%= fmtDate(a.created_at) %></td>
+              <td><%= a.action %></td>
+              <td class="muted"><%= a.entity || '' %> <%= a.entity_id || '' %></td>
+              <td class="muted"><%= a.actor_type %></td>
+            </tr>
+          <% }); %>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</div>
+<%- include('partials/foot') %>

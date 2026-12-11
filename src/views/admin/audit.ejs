@@ -1,0 +1,25 @@
+<%- include('partials/head', { title: title }) %>
+<div class="admin-shell">
+  <%- include('partials/nav', { active: active }) %>
+  <main class="admin-main">
+    <header class="admin-head"><h1>سجل العمليات</h1><span class="muted">آخر ١٠٠ عملية</span></header>
+    <div class="panel">
+      <table class="table table--compact">
+        <thead><tr><th>الوقت</th><th>الإجراء</th><th>النوع</th><th>المرجع</th><th>الفاعل</th><th>IP</th></tr></thead>
+        <tbody>
+          <% rows.forEach(function (a) { %>
+            <tr>
+              <td class="muted"><%= fmtDate(a.created_at) %></td>
+              <td class="mono"><%= a.action %></td>
+              <td class="muted"><%= a.entity || '' %></td>
+              <td class="muted mono"><%= a.entity_id || '' %></td>
+              <td class="muted"><%= a.actor_type %><%= a.actor_id ? ' #' + a.actor_id : '' %></td>
+              <td class="muted mono"><%= a.ip || '' %></td>
+            </tr>
+          <% }); %>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+<%- include('partials/foot') %>

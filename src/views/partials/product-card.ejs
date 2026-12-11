@@ -1,0 +1,34 @@
+<article class="card">
+  <a class="card__media" href="/product/<%= p.slug %>" aria-label="<%= p.name %>">
+    <% if (p.image) { %>
+      <img src="<%= p.image %>" alt="<%= p.name %>" loading="lazy" width="600" height="750">
+    <% } else { %>
+      <span class="card__placeholder">بدون صورة</span>
+    <% } %>
+    <span class="card__badges">
+      <% if (p.sale_price && p.sale_price < p.base_price) { %>
+        <span class="badge badge--sale">-<%= percentOff(p.base_price, p.sale_price) %>%</span>
+      <% } %>
+      <% if (p.stock === 0) { %><span class="badge badge--out">خلص</span><% } %>
+    </span>
+  </a>
+  <div class="card__body">
+    <a class="card__title" href="/product/<%= p.slug %>"><%= p.name %></a>
+    <p class="card__meta"><%= p.category_name %><% if (p.sizes && p.sizes.length) { %> · <%= p.sizes.join(' / ') %><% } %></p>
+    <div class="card__row">
+      <div class="price">
+        <% if (p.sale_price && p.sale_price < p.base_price) { %>
+          <span class="price__now"><%= fmt(p.sale_price) %></span>
+          <span class="price__was"><%= fmt(p.base_price) %></span>
+        <% } else { %>
+          <span class="price__now"><%= fmt(p.base_price) %></span>
+        <% } %>
+      </div>
+      <% if (p.colors && p.colors.length) { %>
+        <span class="swatches swatches--mini" aria-hidden="true">
+          <% p.colors.slice(0, 3).forEach(function (c) { %><span class="swatch" style="--swatch: <%= c.hex %>" title="<%= c.name %>"></span><% }); %>
+        </span>
+      <% } %>
+    </div>
+  </div>
+</article>

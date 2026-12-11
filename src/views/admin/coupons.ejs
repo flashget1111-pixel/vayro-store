@@ -1,0 +1,72 @@
+<%- include('partials/head', { title: title }) %>
+<div class="admin-shell">
+  <%- include('partials/nav', { active: active }) %>
+  <main class="admin-main">
+    <%- include('../partials/flash') %>
+    <header class="admin-head"><h1>الكوبونات</h1></header>
+
+    <section class="panel">
+      <h2>كوبون جديد</h2>
+      <form method="post" action="/admin/coupons">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div class="form-grid">
+          <div class="field <%= errors.code ? 'has-error' : '' %>">
+            <label for="code">الكود</label>
+            <input id="code" name="code" value="<%= values.code || '' %>" placeholder="SUMMER20" maxlength="30" required>
+            <% if (errors.code) { %><p class="field__error"><%= errors.code %></p><% } %>
+          </div>
+          <div class="field">
+            <label for="type">النوع</label>
+            <select id="type" name="type">
+              <option value="percent" <%= values.type !== 'fixed' ? 'selected' : '' %>>نسبة مئوية</option>
+              <option value="fixed" <%= values.type === 'fixed' ? 'selected' : '' %>>مبلغ ثابت</option>
+            </select>
+          </div>
+          <div class="field <%= errors.value ? 'has-error' : '' %>">
+            <label for="value">القيمة (٪ أو ج.م)</label>
+            <input id="value" name="value" value="<%= values.value || '' %>" required>
+            <% if (errors.value) { %><p class="field__error"><%= errors.value %></p><% } %>
+          </div>
+          <div class="field">
+            <label for="min_subtotal">أقل مبلغ للطلب (ج.م)</label>
+            <input id="min_subtotal" name="min_subtotal" value="<%= values.min_subtotal || '' %>" placeholder="0">
+          </div>
+          <div class="field">
+            <label for="max_uses">أقصى عدد استخدام</label>
+            <input id="max_uses" name="max_uses" value="<%= values.max_uses || '' %>" placeholder="بدون حد">
+          </div>
+          <div class="field">
+            <label for="ends_at">ينتهي في</label>
+            <input id="ends_at" type="date" name="ends_at" value="<%= values.ends_at || '' %>">
+          </div>
+        </div>
+        <div class="form-actions"><button class="btn btn--primary" type="submit">إنشاء الكوبون</button></div>
+      </form>
+    </section>
+
+    <div class="panel">
+      <table class="table">
+        <thead><tr><th>الكود</th><th>الخصم</th><th>أقل مبلغ</th><th>الاستخدام</th><th>ينتهي</th><th>الحالة</th><th></th></tr></thead>
+        <tbody>
+          <% rows.forEach(function (c) { %>
+            <tr>
+              <td class="mono"><%= c.code %></td>
+              <td><%= c.type === 'percent' ? c.value + '%' : fmt(c.value) %></td>
+              <td><%= c.min_subtotal ? fmt(c.min_subtotal) : '—' %></td>
+              <td><%= c.used_count %> / <%= c.max_uses || '∞' %></td>
+              <td class="muted"><%= c.ends_at ? fmtDate(c.ends_at, { dateOnly: true }) : '—' %></td>
+              <td><span class="status status--<%= c.is_active ? 'ok' : 'muted' %>"><%= c.is_active ? 'شغال' : 'موقوف' %></span></td>
+              <td>
+                <form action="/admin/coupons/<%= c.id %>/toggle" method="post">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <button class="link-btn" type="submit"><%= c.is_active ? 'إيقاف' : 'تشغيل' %></button>
+                </form>
+              </td>
+            </tr>
+          <% }); %>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+<%- include('partials/foot') %>

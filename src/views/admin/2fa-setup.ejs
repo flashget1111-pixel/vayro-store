@@ -1,0 +1,22 @@
+<%- include('partials/head', { title: title }) %>
+<main class="admin-login">
+  <div class="admin-login__card admin-login__card--wide">
+    <span class="brand__mark brand__mark--lg"><%= brand.name %><span class="brand__dot">.</span></span>
+    <h1>فعّل التحقق بخطوتين</h1>
+    <p class="muted">الدخول للوحة التحكم بيتطلب تطبيق مصادقة (Google Authenticator أو Microsoft Authenticator أو Aegis...). ضيف الحساب بالـ QR أو بالمفتاح، وبعدين اكتب أول كود.</p>
+    <div class="qr-box"><%- view.qrSvg %></div>
+    <p class="small muted">على نفس الموبايل؟ <a href="<%= view.uri %>">افتح في تطبيق المصادقة</a> أو اكتب المفتاح يدوياً:</p>
+    <p class="mono qr-secret" dir="ltr"><%= view.grouped %></p>
+    <% if (error) { %><div class="alert alert--error"><%= error %></div><% } %>
+    <form action="/admin/2fa/setup" method="post" autocomplete="off">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="field">
+        <label for="code">أول كود من التطبيق</label>
+        <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="7" dir="ltr" placeholder="123456">
+      </div>
+      <button class="btn btn--primary btn--block" type="submit">فعّل ودخّلني</button>
+    </form>
+    <a class="admin-login__back" href="/admin/login">إلغاء</a>
+  </div>
+</main>
+<%- include('partials/foot') %>

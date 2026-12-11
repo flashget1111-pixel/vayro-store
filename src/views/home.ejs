@@ -1,0 +1,121 @@
+<%- include('partials/head', { title: title, description: description }) %>
+<%- include('partials/header') %>
+<main id="main">
+  <section class="hero">
+    <div class="container hero__inner">
+      <div class="hero__copy">
+        <span class="eyebrow">مجموعة جديدة · شتاء ٢٠٢٦</span>
+        <h1>تيشيرتات قطن مصري<br><em>بقصّات تستاهل</em></h1>
+        <p class="hero__lead">قصّات أوفرسايز وكلاسيك، طباعات محدودة، ومقاسات من S لـ XXL. بنبيع تيشيرتات بس، فبنعملها صح.</p>
+        <div class="hero__cta">
+          <a class="btn btn--primary" href="/shop">اتفرج على المجموعة</a>
+          <a class="btn btn--ghost" href="/shop?sale=1">شوف العروض</a>
+        </div>
+        <ul class="hero__usp">
+          <li>الدفع عند الاستلام</li>
+          <li>شحن لكل المحافظات</li>
+          <li>استرجاع ١٤ يوم</li>
+        </ul>
+      </div>
+      <div class="hero__media">
+        <% if (hero) { %>
+          <a href="/product/<%= hero.slug %>" class="hero__figure">
+            <img src="<%= hero.image %>" alt="<%= hero.name %>" width="720" height="900" fetchpriority="high">
+            <span class="hero__badge">مختار مننا</span>
+          </a>
+          <div class="hero__caption">
+            <span><%= hero.name %></span>
+            <strong><%= fmt(hero.sale_price || hero.base_price) %></strong>
+          </div>
+        <% } %>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="section-head">
+        <h2>وصل حديثاً</h2>
+        <a class="section-head__link" href="/shop">كل المنتجات ←</a>
+      </div>
+      <div class="product-grid">
+        <% newest.items.forEach(function (p) { %><%- include('partials/product-card', { p: p }) %><% }); %>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section--tight">
+    <div class="container">
+      <div class="section-head"><h2>اختار القصّة</h2></div>
+      <div class="category-grid">
+        <% categories.forEach(function (c, i) { %>
+          <a class="category-tile category-tile--<%= i % 3 %>" href="/shop?category=<%= c.slug %>">
+            <span class="category-tile__name"><%= c.name %></span>
+            <span class="category-tile__desc"><%= c.description %></span>
+            <span class="category-tile__cta">اتفرج ←</span>
+          </a>
+        <% }); %>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="section-head">
+        <h2>الأكثر مبيعاً</h2>
+        <a class="section-head__link" href="/shop?sort=best">الكل ←</a>
+      </div>
+      <div class="product-grid">
+        <% best.items.forEach(function (p) { %><%- include('partials/product-card', { p: p }) %><% }); %>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="section-head">
+        <h2>عليه خصم</h2>
+        <a class="section-head__link" href="/shop?sale=1">كل العروض ←</a>
+      </div>
+      <div class="product-grid">
+        <% sale.items.forEach(function (p) { %><%- include('partials/product-card', { p: p }) %><% }); %>
+      </div>
+    </div>
+  </section>
+
+  <section class="promo">
+    <div class="container promo__inner">
+      <div>
+        <span class="eyebrow">شحن مجاني</span>
+        <h2>اطلب بـ <%= fmt(freeShippingOver) %> وشحنك علينا</h2>
+        <p>لكل محافظات مصر، والدفع عند الاستلام. الشحن بيتحسب حسب المحافظة قبل ما تأكد الطلب.</p>
+      </div>
+      <a class="btn btn--dark" href="/shop">ابدأ التسوق</a>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container usp-grid">
+      <div class="usp"><h3>قطن مصري</h3><p>قماش تقيل مايلمّش بعد الغسيل، ومطبوع بحبر مش بيقشر.</p></div>
+      <div class="usp"><h3>الدفع عند الاستلام</h3><p>تدفع للمندوب وقت التسليم. الدفع بالكارت لسه مش مفعّل، ومش بنقول إنه شغال.</p></div>
+      <div class="usp"><h3>مقاسات واضحة</h3><p>كل منتج فيه جدول مقاسات بالسنتمتر، ومخزون منفصل لكل مقاس ولون.</p></div>
+      <div class="usp"><h3>استرجاع ١٤ يوم</h3><p>لو المقاس مش مظبوط، رجّعه في خلال ١٤ يوم بحالته الأصلية.</p></div>
+    </div>
+  </section>
+
+  <section class="newsletter">
+    <div class="container newsletter__inner">
+      <div>
+        <h2>خليك أول واحد يعرف</h2>
+        <p>لما تنزل مجموعة جديدة أو خصم، بنبعت رسالة واحدة بس. مش سبام.</p>
+      </div>
+      <form class="newsletter__form" action="/newsletter" method="post">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <label class="sr-only" for="nl-email">الإيميل</label>
+        <input id="nl-email" type="email" name="email" placeholder="إيميلك" required maxlength="120">
+        <button class="btn btn--primary" type="submit">اشترك</button>
+      </form>
+    </div>
+  </section>
+</main>
+<%- include('partials/footer') %>

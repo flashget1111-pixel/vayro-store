@@ -1,0 +1,118 @@
+<%- include('partials/head', { title: title, description: description }) %>
+<%- include('partials/header') %>
+<main id="main" class="container shop">
+  <nav class="breadcrumb" aria-label="مسار الصفحة">
+    <a href="/">الرئيسية</a><span>/</span><a href="/shop">المتجر</a>
+    <% if (category) { %><span>/</span><span><%= category.name %></span><% } %>
+  </nav>
+
+  <header class="shop__head">
+    <div>
+      <h1><%= title %></h1>
+      <p class="shop__count"><%= result.total %> منتج</p>
+    </div>
+    <form class="shop__sort" method="get" action="/shop">
+      <% Object.keys(query).forEach(function (k) { if (k !== 'sort' && k !== 'page') { %>
+        <input type="hidden" name="<%= k %>" value="<%= query[k] %>">
+      <% } }); %>
+      <label for="sort">ترتيب</label>
+      <select id="sort" name="sort" data-autosubmit>
+        <option value="newest" <%= filters.sort === 'newest' ? 'selected' : '' %>>الأحدث</option>
+        <option value="best" <%= filters.sort === 'best' ? 'selected' : '' %>>الأكثر مبيعاً</option>
+        <option value="price_asc" <%= filters.sort === 'price_asc' ? 'selected' : '' %>>السعر: من الأقل</option>
+        <option value="price_desc" <%= filters.sort === 'price_desc' ? 'selected' : '' %>>السعر: من الأعلى</option>
+      </select>
+    </form>
+  </header>
+
+  <div class="shop__layout">
+    <aside class="filters">
+      <form method="get" action="/shop" id="filters-form">
+        <% if (filters.q) { %><input type="hidden" name="q" value="<%= filters.q %>"><% } %>
+        <input type="hidden" name="sort" value="<%= filters.sort %>">
+
+        <div class="filters__group">
+          <h3>التصنيف</h3>
+          <label class="check"><input type="radio" name="category" value="" <%= !filters.category ? 'checked' : '' %>> كل التيشيرتات</label>
+          <% facets.categories.forEach(function (c) { %>
+            <label class="check">
+              <input type="radio" name="category" value="<%= c.slug %>" <%= filters.category === c.slug ? 'checked' : '' %>>
+              <%= c.name %> <span class="muted">(<%= c.count %>)</span>
+            </label>
+          <% }); %>
+        </div>
+
+        <div class="filters__group">
+          <h3>المقاس</h3>
+          <div class="chip-row">
+            <% facets.sizes.forEach(function (s) { %>
+              <label class="chip">
+                <input type="checkbox" name="size" value="<%= s.code %>" <%= filters.sizes.includes(s.code) ? 'checked' : '' %>>
+                <span><%= s.label %></span>
+              </label>
+            <% }); %>
+          </div>
+        </div>
+
+        <div class="filters__group">
+          <h3>اللون</h3>
+          <div class="swatch-grid">
+            <% facets.colors.forEach(function (c) { %>
+              <label class="swatch-option" title="<%= c.name %>">
+                <input type="checkbox" name="color" value="<%= c.slug %>" <%= filters.colors.includes(c.slug) ? 'checked' : '' %>>
+                <span class="swatch swatch--lg" style="--swatch: <%= c.hex %>"></span>
+                <span class="swatch-option__name"><%= c.name %></span>
+              </label>
+            <% }); %>
+          </div>
+        </div>
+
+        <div class="filters__group">
+          <h3>السعر (ج.م)</h3>
+          <div class="price-range">
+            <input type="number" name="min" min="0" placeholder="من" value="<%= query.min || '' %>" aria-label="أقل سعر">
+            <input type="number" name="max" min="0" placeholder="لـ" value="<%= query.max || '' %>" aria-label="أعلى سعر">
+          </div>
+        </div>
+
+        <div class="filters__group">
+          <label class="check"><input type="checkbox" name="sale" value="1" <%= filters.onSale ? 'checked' : '' %>> عليه خصم</label>
+          <label class="check"><input type="checkbox" name="stock" value="1" <%= filters.inStock ? 'checked' : '' %>> متاح دلوقتي</label>
+        </div>
+
+        <div class="filters__actions">
+          <button class="btn btn--primary btn--block" type="submit">طبّق الفلتر</button>
+          <a class="btn btn--ghost btn--block" href="/shop">امسح الكل</a>
+        </div>
+      </form>
+    </aside>
+
+    <div class="shop__results">
+      <% if (!result.items.length) { %>
+        <div class="empty">
+          <h2>مفيش نتايج</h2>
+          <p>جرب تشيل بعض الفلاتر أو تدوّر بكلمة تانية.</p>
+          <a class="btn btn--primary" href="/shop">كل المنتجات</a>
+        </div>
+      <% } else { %>
+        <div class="product-grid product-grid--shop">
+          <% result.items.forEach(function (p) { %><%- include('partials/product-card', { p: p }) %><% }); %>
+        </div>
+        <%- include('partials/pagination', {
+          page: result.page, pages: result.pages,
+          baseQuery: (function () {
+            var parts = [];
+            Object.keys(query).forEach(function (k) {
+              if (k === 'page') return;
+              var v = query[k];
+              if (Array.isArray(v)) v.forEach(function (x) { parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(x)); });
+              else if (v !== '') parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
+            });
+            return parts.length ? parts.join('&') + '&' : '';
+          })()
+        }) %>
+      <% } %>
+    </div>
+  </div>
+</main>
+<%- include('partials/footer') %>

@@ -1,0 +1,25 @@
+<aside class="admin-nav">
+  <a class="admin-brand" href="/admin">
+    <span class="brand__mark brand__mark--sm"><%= brand.name %><span class="brand__dot">.</span></span>
+    <span class="admin-brand__tag">لوحة التحكم</span>
+  </a>
+  <nav>
+    <a href="/admin" class="<%= active === 'dashboard' ? 'is-active' : '' %>">نظرة عامة</a>
+    <a href="/admin/orders" class="<%= active === 'orders' ? 'is-active' : '' %>">الطلبات</a>
+    <a href="/admin/products" class="<%= active === 'products' ? 'is-active' : '' %>">المنتجات</a>
+    <a href="/admin/inventory" class="<%= active === 'inventory' ? 'is-active' : '' %>">المخزون</a>
+    <a href="/admin/customers" class="<%= active === 'customers' ? 'is-active' : '' %>">العملاء</a>
+    <a href="/admin/coupons" class="<%= active === 'coupons' ? 'is-active' : '' %>">الكوبونات</a>
+    <a href="/admin/settings" class="<%= active === 'settings' ? 'is-active' : '' %>">إعدادات الدفع</a>
+    <a href="/admin/security" class="<%= active === 'security' ? 'is-active' : '' %>">الأمان</a>
+    <a href="/admin/audit" class="<%= active === 'audit' ? 'is-active' : '' %>">سجل العمليات</a>
+  </nav>
+  <div class="admin-nav__foot">
+    <a href="/" target="_blank" rel="noopener">فتح المتجر ↗</a>
+    <span class="muted"><%= admin ? admin.name : '' %></span>
+    <form action="/admin/logout" method="post">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <button class="link-btn" type="submit">خروج</button>
+    </form>
+  </div>
+</aside>

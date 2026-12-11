@@ -1,0 +1,43 @@
+<footer class="site-footer">
+  <div class="container footer__grid">
+    <div class="footer__brand">
+      <span class="brand__mark brand__mark--footer"><%= brand.name %><span class="brand__dot">.</span></span>
+      <p><%= brand.tagline %></p>
+      <p class="footer__note">الأسعار بالجنيه المصري. الدفع عند الاستلام متاح. التحويل اليدوي بيظهر عند تفعيله، والدفع بالبطاقة غير متاح.</p>
+    </div>
+    <div>
+      <h3>المتجر</h3>
+      <ul>
+        <li><a href="/shop">كل التيشيرتات</a></li>
+        <% navCategories.forEach(function (c) { %><li><a href="/shop?category=<%= c.slug %>"><%= c.name %></a></li><% }); %>
+        <li><a href="/shop?sale=1">العروض</a></li>
+      </ul>
+    </div>
+    <div>
+      <h3>المساعدة</h3>
+      <ul>
+        <li><a href="/pages/shipping">الشحن والتوصيل</a></li>
+        <li><a href="/pages/returns">الاستبدال والاسترجاع</a></li>
+        <li><a href="/pages/payment">طرق الدفع</a></li>
+        <li><a href="/pages/faq">الأسئلة الشائعة</a></li>
+        <li><a href="/track">تتبع طلبك</a></li>
+      </ul>
+    </div>
+    <div>
+      <h3>عننا</h3>
+      <ul>
+        <li><a href="/pages/about">عن المتجر</a></li>
+        <li><a href="/pages/contact">اتصل بنا</a></li>
+        <li><a href="/pages/privacy">سياسة الخصوصية</a></li>
+        <li><a href="/pages/terms">شروط الاستخدام</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="container footer__bottom">
+    <span>© <%= year %> <%= brand.name %>. كل الحقوق محفوظة.</span>
+    <span class="footer__sample">نسخة تطوير - المنتجات والأسعار بيانات تجريبية.</span>
+  </div>
+</footer>
+<script src="/static/js/app.js" defer></script>
+</body>
+</html>

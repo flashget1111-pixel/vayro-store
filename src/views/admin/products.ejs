@@ -1,0 +1,56 @@
+<%- include('partials/head', { title: title }) %>
+<div class="admin-shell">
+  <%- include('partials/nav', { active: active }) %>
+  <main class="admin-main">
+    <%- include('../partials/flash') %>
+    <header class="admin-head">
+      <h1>المنتجات</h1>
+      <a class="btn btn--primary" href="/admin/products/new">+ منتج جديد</a>
+    </header>
+
+    <form class="toolbar" method="get" action="/admin/products">
+      <input type="search" name="q" value="<%= q %>" placeholder="ابحث بالاسم أو الكود">
+      <select name="status">
+        <option value="">كل الحالات</option>
+        <option value="active" <%= status === 'active' ? 'selected' : '' %>>نشط</option>
+        <option value="draft" <%= status === 'draft' ? 'selected' : '' %>>مسودة</option>
+        <option value="archived" <%= status === 'archived' ? 'selected' : '' %>>مؤرشف</option>
+      </select>
+      <button class="btn btn--ghost" type="submit">بحث</button>
+    </form>
+
+    <div class="panel">
+      <table class="table">
+        <thead>
+          <tr><th>المنتج</th><th>الكود</th><th>التصنيف</th><th>السعر</th><th>المخزون</th><th>الحالة</th><th></th></tr>
+        </thead>
+        <tbody>
+          <% result.rows.forEach(function (p) { %>
+            <tr>
+              <td>
+                <div class="table-product">
+                  <% if (p.image) { %><img src="<%= p.image %>" alt="" width="44" height="55" loading="lazy"><% } %>
+                  <a href="/admin/products/<%= p.id %>"><%= p.name %></a>
+                </div>
+              </td>
+              <td class="muted"><%= p.sku %></td>
+              <td class="muted"><%= p.category_name %></td>
+              <td>
+                <% if (p.sale_price) { %>
+                  <span><%= fmt(p.sale_price) %></span>
+                  <s class="muted"><%= fmt(p.base_price) %></s>
+                <% } else { %><%= fmt(p.base_price) %><% } %>
+              </td>
+              <td><span class="badge <%= p.stock === 0 ? 'badge--out' : (p.stock < 10 ? 'badge--warn' : 'badge--muted') %>"><%= p.stock %></span></td>
+              <td><span class="status status--<%= p.status === 'active' ? 'ok' : 'muted' %>"><%= p.status === 'active' ? 'نشط' : (p.status === 'draft' ? 'مسودة' : 'مؤرشف') %></span></td>
+              <td><a class="link-btn" href="/admin/products/<%= p.id %>">تعديل</a></td>
+            </tr>
+          <% }); %>
+          <% if (!result.rows.length) { %><tr><td colspan="7" class="muted">مفيش منتجات بالبحث ده.</td></tr><% } %>
+        </tbody>
+      </table>
+    </div>
+    <%- include('../partials/pagination', { page: result.page, pages: result.pages, baseQuery: 'q=' + encodeURIComponent(q) + '&status=' + encodeURIComponent(status) + '&' }) %>
+  </main>
+</div>
+<%- include('partials/foot') %>

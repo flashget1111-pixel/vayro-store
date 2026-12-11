@@ -1,0 +1,19 @@
+<%- include('partials/head', { title: title }) %>
+<main class="admin-login">
+  <div class="admin-login__card">
+    <span class="brand__mark brand__mark--lg"><%= brand.name %><span class="brand__dot">.</span></span>
+    <h1>التحقق بخطوتين</h1>
+    <p class="muted">افتح تطبيق المصادقة واكتب الكود المكوّن من ٦ أرقام. لو ضاع الموبايل، اكتب كود استرداد.</p>
+    <% if (error) { %><div class="alert alert--error"><%= error %></div><% } %>
+    <form action="/admin/2fa" method="post" autocomplete="off">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="field">
+        <label for="code">الكود</label>
+        <input id="code" name="code" inputmode="text" autocomplete="one-time-code" required autofocus maxlength="14" dir="ltr" placeholder="123456">
+      </div>
+      <button class="btn btn--primary btn--block" type="submit">تأكيد</button>
+    </form>
+    <a class="admin-login__back" href="/admin/login">رجوع</a>
+  </div>
+</main>
+<%- include('partials/foot') %>

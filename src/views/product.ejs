@@ -1,0 +1,138 @@
+<%- include('partials/head', { title: title, description: description }) %>
+<%- include('partials/header') %>
+<main id="main" class="container product">
+  <nav class="breadcrumb" aria-label="مسار الصفحة">
+    <a href="/">الرئيسية</a><span>/</span>
+    <a href="/shop?category=<%= product.category_slug %>"><%= product.category_name %></a><span>/</span>
+    <span><%= product.name %></span>
+  </nav>
+
+  <div class="product__layout">
+    <div class="gallery">
+      <div class="gallery__main">
+        <img id="gallery-main" src="<%= product.images[0] ? product.images[0].path : '' %>"
+             alt="<%= product.images[0] ? product.images[0].alt : product.name %>" width="800" height="1000">
+      </div>
+      <% if (product.images.length > 1) { %>
+        <div class="gallery__thumbs">
+          <% product.images.forEach(function (img, i) { %>
+            <button type="button" class="gallery__thumb <%= i === 0 ? 'is-active' : '' %>" data-gallery-thumb data-src="<%= img.path %>" aria-label="صورة <%= i + 1 %>">
+              <img src="<%= img.path %>" alt="<%= img.alt %>" loading="lazy" width="120" height="150">
+            </button>
+          <% }); %>
+        </div>
+      <% } %>
+    </div>
+
+    <div class="product__info">
+      <p class="product__cat"><%= product.category_name %></p>
+      <h1><%= product.name %></h1>
+
+      <div class="product__price">
+        <% if (product.sale_price && product.sale_price < product.base_price) { %>
+          <span class="price__now price__now--lg"><%= fmt(product.sale_price) %></span>
+          <span class="price__was"><%= fmt(product.base_price) %></span>
+          <span class="badge badge--sale">وفّر <%= percentOff(product.base_price, product.sale_price) %>%</span>
+        <% } else { %>
+          <span class="price__now price__now--lg"><%= fmt(product.base_price) %></span>
+        <% } %>
+      </div>
+
+      <p class="product__desc"><%- multiline(product.description) %></p>
+
+      <form action="/cart/add" method="post" class="product__form" data-add-form>
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="variant_id" value="" data-variant-input>
+
+        <div class="field">
+          <span class="field__label">اللون:
+            <strong data-color-label><%= product.colors[0] ? product.colors[0].name : '' %></strong>
+          </span>
+          <div class="swatches" role="radiogroup" aria-label="اللون">
+            <% product.colors.forEach(function (c, i) { %>
+              <button type="button" class="swatch-btn <%= i === 0 ? 'is-active' : '' %> <%= c.stock === 0 ? 'is-soldout' : '' %>"
+                      data-color="<%= c.slug %>" data-color-name="<%= c.name %>" role="radio"
+                      aria-checked="<%= i === 0 ? 'true' : 'false' %>" title="<%= c.name %>">
+                <span class="swatch swatch--lg" style="--swatch: <%= c.hex %>"></span>
+                <span class="swatch-btn__name"><%= c.name %></span>
+              </button>
+            <% }); %>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field__label-row">
+            <span class="field__label">المقاس</span>
+            <button type="button" class="link-btn" data-open-sizes>جدول المقاسات</button>
+          </div>
+          <% product.colors.forEach(function (c, ci) { %>
+            <div class="size-group" data-size-group="<%= c.slug %>" <%= ci === 0 ? '' : 'hidden' %>>
+              <% c.sizes.forEach(function (s) { %>
+                <button type="button" class="size-btn <%= s.stock === 0 ? 'is-disabled' : '' %>"
+                        data-variant-id="<%= s.variantId %>" data-stock="<%= s.stock %>" data-size="<%= s.label %>"
+                        <%= s.stock === 0 ? 'disabled' : '' %>>
+                  <%= s.label %>
+                  <% if (s.stock === 0) { %><span class="size-btn__note">خلص</span><% } %>
+                </button>
+              <% }); %>
+            </div>
+          <% }); %>
+          <p class="stock-hint" data-stock-hint>اختار المقاس</p>
+        </div>
+
+        <div class="product__buy">
+          <div class="qty" data-qty>
+            <button type="button" data-qty-down aria-label="أقل">−</button>
+            <input type="number" name="quantity" value="1" min="1" max="20" inputmode="numeric" aria-label="الكمية">
+            <button type="button" data-qty-up aria-label="أكتر">+</button>
+          </div>
+          <button class="btn btn--primary btn--lg" type="submit" data-add-btn <%= product.totalStock === 0 ? 'disabled' : '' %>>
+            <%= product.totalStock === 0 ? 'خلص من المخزون' : 'ضيفه للسلة' %>
+          </button>
+        </div>
+        <p class="product__note">الدفع عند الاستلام · شحن محسوب حسب المحافظة · استرجاع ١٤ يوم</p>
+      </form>
+
+      <div class="accordion">
+        <details open>
+          <summary>تفاصيل المنتج</summary>
+          <ul class="spec-list">
+            <li><span>الكود</span><span><%= product.sku %></span></li>
+            <% if (product.material) { %><li><span>القماش</span><span><%= product.material %></span></li><% } %>
+            <li><span>المقاسات المتاحة</span><span><%= product.colors.map(function (c) { return c.sizes.filter(function (s) { return s.stock > 0; }).map(function (s) { return s.label; }).join(', '); }).filter(Boolean).join(' · ') || 'مفيش' %></span></li>
+            <li><span>الغسيل</span><span>غسيل بارد ٣٠°، مقلوب، من غير مبيّض</span></li>
+          </ul>
+        </details>
+        <details>
+          <summary id="sizes">المقاسات (سم)</summary>
+          <table class="size-table">
+            <thead><tr><th>المقاس</th><th>الصدر</th><th>الطول</th></tr></thead>
+            <tbody>
+              <tr><td>S</td><td>96</td><td>68</td></tr>
+              <tr><td>M</td><td>102</td><td>70</td></tr>
+              <tr><td>L</td><td>108</td><td>72</td></tr>
+              <tr><td>XL</td><td>114</td><td>74</td></tr>
+              <tr><td>XXL</td><td>120</td><td>76</td></tr>
+            </tbody>
+          </table>
+        </details>
+        <details>
+          <summary>الشحن والاسترجاع</summary>
+          <p>الشحن من ٢ لـ ٧ أيام عمل حسب المحافظة، ومجاني للطلبات فوق <%= fmt(freeShippingOver) %>. الاسترجاع خلال ١٤ يوم بحالة المنتج الأصلية.</p>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <% if (product.related.length) { %>
+    <section class="section">
+      <div class="section-head"><h2>ممكن يعجبك كمان</h2></div>
+      <div class="product-grid">
+        <% product.related.forEach(function (r) { %>
+          <%- include('partials/product-card', { p: Object.assign({}, r, { stock: 1, category_name: product.category_name, colors: [], sizes: [] }) }) %>
+        <% }); %>
+      </div>
+    </section>
+  <% } %>
+</main>
+<%- include('partials/footer') %>

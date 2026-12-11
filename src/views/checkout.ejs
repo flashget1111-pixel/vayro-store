@@ -1,0 +1,187 @@
+<%- include('partials/head', { title: title }) %>
+<%- include('partials/header') %>
+<main id="main" class="container checkout">
+  <nav class="steps" aria-label="خطوات الطلب">
+    <span class="step is-done">السلة</span>
+    <span class="step is-current">البيانات والدفع</span>
+    <span class="step">التأكيد</span>
+  </nav>
+
+  <h1 class="page-title">إتمام الطلب</h1>
+  <% if (errors.form) { %><div class="alert alert--error"><%= errors.form %></div><% } %>
+
+  <form action="/checkout?_csrf=<%= csrfToken %>" method="post" enctype="multipart/form-data" class="checkout__layout" data-checkout-form novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="checkout__main">
+      <section class="panel">
+        <h2>بيانات التوصيل</h2>
+        <div class="form-grid">
+          <div class="field <%= errors.name ? 'has-error' : '' %>">
+            <label for="name">الاسم بالكامل</label>
+            <input id="name" name="name" value="<%= defaults.name %>" autocomplete="name" required minlength="3" maxlength="80">
+            <% if (errors.name) { %><p class="field__error"><%= errors.name %></p><% } %>
+          </div>
+          <div class="field <%= errors.phone ? 'has-error' : '' %>">
+            <label for="phone">رقم الموبايل</label>
+            <input id="phone" name="phone" value="<%= defaults.phone %>" inputmode="numeric" autocomplete="tel"
+                   placeholder="01xxxxxxxxx" required pattern="01[0125][0-9]{8}" maxlength="11">
+            <% if (errors.phone) { %><p class="field__error"><%= errors.phone %></p><% } %>
+          </div>
+          <div class="field <%= errors.governorate ? 'has-error' : '' %>">
+            <label for="governorate">المحافظة</label>
+            <select id="governorate" name="governorate" required data-zone-select>
+              <option value="">اختار المحافظة</option>
+              <% zones.forEach(function (z) { %>
+                <option value="<%= z.governorate %>" data-cost="<%= z.cost %>"
+                        data-free-over="<%= z.free_over || 0 %>"
+                        <%= defaults.governorate === z.governorate ? 'selected' : '' %>>
+                  <%= z.governorate %> · <%= fmt(z.cost) %> · <%= z.eta_min_days %>-<%= z.eta_max_days %> يوم
+                </option>
+              <% }); %>
+            </select>
+            <% if (errors.governorate) { %><p class="field__error"><%= errors.governorate %></p><% } %>
+          </div>
+          <div class="field <%= errors.city ? 'has-error' : '' %>">
+            <label for="city">المدينة / المنطقة</label>
+            <input id="city" name="city" value="<%= defaults.city %>" required minlength="2" maxlength="80">
+            <% if (errors.city) { %><p class="field__error"><%= errors.city %></p><% } %>
+          </div>
+          <div class="field field--wide <%= errors.street ? 'has-error' : '' %>">
+            <label for="street">العنوان بالتفصيل</label>
+            <input id="street" name="street" value="<%= defaults.street %>" required minlength="5" maxlength="200"
+                   placeholder="الشارع، علامة مميزة قريبة">
+            <% if (errors.street) { %><p class="field__error"><%= errors.street %></p><% } %>
+          </div>
+          <div class="field">
+            <label for="building">رقم العمارة / الشقة</label>
+            <input id="building" name="building" value="<%= defaults.building %>" maxlength="40">
+          </div>
+          <div class="field field--wide">
+            <label for="notes">ملاحظات على الطلب (اختياري)</label>
+            <textarea id="notes" name="notes" rows="3" maxlength="500" placeholder="وقت التسليم المفضل، تعليمات للمندوب..."><%= defaults.notes %></textarea>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>طريقة الدفع</h2>
+
+        <label class="pay-option <%= defaults.payment_method === 'cod' ? 'is-selected' : '' %>">
+          <input type="radio" name="payment_method" value="cod" data-pay-method
+                 <%= defaults.payment_method === 'cod' ? 'checked' : '' %>>
+          <span class="pay-option__body">
+            <strong>الدفع عند الاستلام</strong>
+            <span>بتدفع كاش للمندوب وقت التسليم. الطلب بيتأكد على التليفون قبل الشحن.</span>
+          </span>
+        </label>
+
+        <% if (methods.instapay) { %>
+          <label class="pay-option <%= defaults.payment_method === 'instapay' ? 'is-selected' : '' %>">
+            <input type="radio" name="payment_method" value="instapay" data-pay-method
+                   data-dest-label="إنستاباي"
+                   data-dest-value="<%= destinations.instapay.address %>"
+                   data-dest-name="<%= destinations.instapay.name %>"
+                   data-dest-note="<%= destinations.instapay.note %>"
+                   <%= defaults.payment_method === 'instapay' ? 'checked' : '' %>>
+            <span class="pay-option__body">
+              <strong>تحويل إنستاباي</strong>
+              <span>تحوّل المبلغ من تطبيق إنستاباي. رفع صورة التحويل اختياري. الطلب يتأكد بعد ما نراجع التحويل.</span>
+            </span>
+          </label>
+        <% } else { %>
+          <div class="pay-option is-disabled" aria-disabled="true">
+            <span class="pay-option__body"><strong>تحويل إنستاباي</strong><span>مش متاح دلوقتي — المتجر لسه مضبطش بيانات الاستقبال.</span></span>
+            <span class="badge badge--muted">غير متاح</span>
+          </div>
+        <% } %>
+
+        <% if (methods.wallet) { %>
+          <label class="pay-option <%= defaults.payment_method === 'wallet' ? 'is-selected' : '' %>">
+            <input type="radio" name="payment_method" value="wallet" data-pay-method
+                   data-dest-label="<%= destinations.wallet.provider || 'محفظة إلكترونية' %>"
+                   data-dest-value="<%= destinations.wallet.number %>"
+                   data-dest-name="<%= destinations.wallet.name %>"
+                   data-dest-note="<%= destinations.wallet.note %>"
+                   <%= defaults.payment_method === 'wallet' ? 'checked' : '' %>>
+            <span class="pay-option__body">
+              <strong>تحويل من محفظة إلكترونية</strong>
+              <span>فودافون كاش، اتصالات كاش، أورنج كاش، أو WE Pay. الطلب يتأكد بعد مراجعة التحويل.</span>
+            </span>
+          </label>
+        <% } else { %>
+          <div class="pay-option is-disabled" aria-disabled="true">
+            <span class="pay-option__body"><strong>تحويل من محفظة إلكترونية</strong><span>مش متاح دلوقتي — المتجر لسه مضبطش رقم المحفظة.</span></span>
+            <span class="badge badge--muted">غير متاح</span>
+          </div>
+        <% } %>
+
+        <div class="transfer-panel" data-transfer-panel hidden>
+          <div class="transfer-dest">
+            <span class="transfer-dest__label" data-dest-label>حوّل على</span>
+            <strong class="transfer-dest__value" data-dest-value dir="ltr"></strong>
+            <span class="transfer-dest__name" data-dest-name></span>
+          </div>
+          <p class="transfer-amount">المبلغ المطلوب (شامل الشحن): <strong data-transfer-amount>اختار المحافظة لحساب الإجمالي</strong></p>
+          <p class="transfer-note" data-dest-note></p>
+
+          <div class="form-grid">
+            <div class="field <%= errors.sender_name ? 'has-error' : '' %>">
+              <label for="sender_name">اسم اللي حوّل</label>
+              <input id="sender_name" name="sender_name" value="<%= defaults.sender_name %>" maxlength="80" autocomplete="name">
+              <% if (errors.sender_name) { %><p class="field__error"><%= errors.sender_name %></p><% } %>
+            </div>
+            <div class="field <%= errors.sender_phone ? 'has-error' : '' %>">
+              <label for="sender_phone">الرقم اللي حوّلت منه</label>
+              <input id="sender_phone" name="sender_phone" value="<%= defaults.sender_phone %>" inputmode="numeric" maxlength="20" dir="ltr" placeholder="01xxxxxxxxx">
+              <% if (errors.sender_phone) { %><p class="field__error"><%= errors.sender_phone %></p><% } %>
+            </div>
+            <div class="field field--wide">
+              <label for="payment_reference">رقم المرجع / رقم العملية (اختياري)</label>
+              <input id="payment_reference" name="payment_reference" value="<%= defaults.payment_reference %>" maxlength="60">
+            </div>
+            <div class="field field--wide <%= errors.proof ? 'has-error' : '' %>">
+              <label for="proof">صورة التحويل (اختياري، بتساعدنا نأكد أسرع)</label>
+              <input id="proof" type="file" name="proof" accept="image/jpeg,image/png,image/webp,image/avif">
+              <p class="muted small">JPG أو PNG أو WebP، حد أقصى ٤ ميجا. الصورة بتتخزن مع الطلب ومش بتظهر لأي حد غير الإدارة.</p>
+              <% if (errors.proof) { %><p class="field__error"><%= errors.proof %></p><% } %>
+            </div>
+          </div>
+          <p class="transfer-warning">الطلب هيتسجل «بانتظار تأكيد التحويل»، ومش هيتأكد غير بعد ما الإدارة تراجع التحويل.</p>
+        </div>
+
+        <% if (errors.payment_method) { %><p class="field__error"><%= errors.payment_method %></p><% } %>
+        <p class="secure-note">مفيش بيانات كارت بتتخزن على السيرفر. التحويل بيتم من تطبيقك، واحنا بنراجعه يدوياً.</p>
+      </section>
+    </div>
+
+    <aside class="summary summary--sticky">
+      <h2>ملخص الطلب</h2>
+      <ul class="summary__items">
+        <% cart.items.forEach(function (item) { %>
+          <li>
+            <img src="<%= item.image %>" alt="<%= item.product_name %>" width="64" height="80" loading="lazy">
+            <div>
+              <span class="summary__item-name"><%= item.product_name %></span>
+              <span class="summary__item-meta"><%= item.color_name %> / <%= item.size_code %> × <%= item.quantity %></span>
+            </div>
+            <span><%= fmt(item.line_total) %></span>
+          </li>
+        <% }); %>
+      </ul>
+      <dl class="summary__rows">
+        <div><dt>الإجمالي الفرعي</dt><dd><span data-subtotal-value data-value="<%= cart.subtotal %>"><%= fmt(cart.subtotal) %></span></dd></div>
+        <% if (cart.discount) { %><div class="is-discount"><dt>خصم <span class="muted"><%= cart.couponCode %></span></dt><dd>− <%= fmt(cart.discount) %></dd></div><% } %>
+        <div><dt>الشحن</dt><dd data-shipping-line><%= cart.shipping === 0 ? 'مجاني' : 'اختار المحافظة' %></dd></div>
+      </dl>
+      <div class="summary__total">
+        <span>الإجمالي</span>
+        <strong data-total-line data-base-total data-value="<%= cart.subtotal - cart.discount %>"><%= fmt(cart.subtotal - cart.discount) %></strong>
+      </div>
+      <input type="hidden" name="coupon_code" value="<%= cart.couponCode || '' %>">
+      <button class="btn btn--primary btn--block btn--lg" type="submit" data-checkout-submit><%= defaults.payment_method === 'cod' ? 'سجّل الطلب (دفع عند الاستلام)' : 'سجّل الطلب للمراجعة' %></button>
+      <p class="summary__note">بالضغط على تأكيد الطلب، أنت موافق على <a href="/pages/terms">شروط الاستخدام</a> و<a href="/pages/returns">سياسة الاسترجاع</a>.</p>
+      <a class="summary__continue" href="/cart">رجوع للسلة</a>
+    </aside>
+  </form>
+</main>
+<%- include('partials/footer') %>

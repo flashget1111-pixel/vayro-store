@@ -1,0 +1,28 @@
+<%- include('partials/head', { title: title }) %>
+<div class="admin-shell">
+  <%- include('partials/nav', { active: active }) %>
+  <main class="admin-main">
+    <%- include('../partials/flash') %>
+    <header class="admin-head"><div>
+      <h1>الأمان</h1>
+      <p class="muted">التحقق بخطوتين شغّال ومفروض على كل دخول للوحة التحكم.</p>
+    </div></header>
+    <div class="admin-grid">
+      <section class="panel">
+        <h2>أكواد الاسترداد</h2>
+        <p>الأكواد المتاحة: <strong><%= recoveryLeft %></strong> من ١٠.</p>
+        <p class="muted small">لو عملت أكواد جديدة، القديمة بتتلغي. لازم كود حالي من التطبيق.</p>
+        <% if (error) { %><div class="alert alert--error"><%= error %></div><% } %>
+        <form method="post" action="/admin/security/recovery-codes" autocomplete="off">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <div class="field">
+            <label for="code">كود التطبيق الحالي</label>
+            <input id="code" name="code" inputmode="numeric" required maxlength="7" dir="ltr" placeholder="123456">
+          </div>
+          <button class="btn btn--primary" type="submit">اعمل أكواد جديدة</button>
+        </form>
+      </section>
+    </div>
+  </main>
+</div>
+<%- include('partials/foot') %>

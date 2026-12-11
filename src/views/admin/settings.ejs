@@ -1,0 +1,63 @@
+<%- include('partials/head', { title: title }) %>
+<div class="admin-shell">
+  <%- include('partials/nav', { active: active }) %>
+  <main class="admin-main">
+    <%- include('../partials/flash') %>
+    <header class="admin-head">
+      <div>
+        <h1>إعدادات الدفع</h1>
+        <p class="muted">بيانات استقبال التحويلات. لحد ما تتكتب هنا، طريقة الدفع مش هتظهر للعملاء في صفحة الطلب.</p>
+      </div>
+    </header>
+
+    <div class="admin-grid">
+      <form class="panel" method="post" action="/admin/settings">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <h2>إنستاباي</h2>
+        <p class="muted small">الحالة: <span class="status status--<%= availability.instapay ? 'ok' : 'muted' %>"><%= availability.instapay ? 'متاح للعملاء' : 'مش متاح' %></span></p>
+        <div class="field <%= errors.instapay_address ? 'has-error' : '' %>">
+          <label for="instapay_address"><%= labels.instapay_address %></label>
+          <input id="instapay_address" name="instapay_address" value="<%= values.instapay_address %>" placeholder="name@instapay" maxlength="120" dir="ltr">
+          <% if (errors.instapay_address) { %><p class="field__error"><%= errors.instapay_address %></p><% } %>
+        </div>
+        <div class="field">
+          <label for="instapay_name"><%= labels.instapay_name %></label>
+          <input id="instapay_name" name="instapay_name" value="<%= values.instapay_name %>" maxlength="120">
+        </div>
+
+        <h2 style="margin-top:24px">المحافظات الإلكترونية</h2>
+        <p class="muted small">الحالة: <span class="status status--<%= availability.wallet ? 'ok' : 'muted' %>"><%= availability.wallet ? 'متاح للعملاء' : 'مش متاح' %></span></p>
+        <div class="field">
+          <label for="wallet_provider"><%= labels.wallet_provider %></label>
+          <input id="wallet_provider" name="wallet_provider" value="<%= values.wallet_provider %>" placeholder="فودافون كاش" maxlength="60">
+        </div>
+        <div class="field <%= errors.wallet_number ? 'has-error' : '' %>">
+          <label for="wallet_number"><%= labels.wallet_number %></label>
+          <input id="wallet_number" name="wallet_number" value="<%= values.wallet_number %>" placeholder="010xxxxxxxx" maxlength="20" dir="ltr" inputmode="numeric">
+          <% if (errors.wallet_number) { %><p class="field__error"><%= errors.wallet_number %></p><% } %>
+        </div>
+        <div class="field">
+          <label for="wallet_name"><%= labels.wallet_name %></label>
+          <input id="wallet_name" name="wallet_name" value="<%= values.wallet_name %>" maxlength="120">
+        </div>
+        <div class="field">
+          <label for="transfer_note"><%= labels.transfer_note %></label>
+          <textarea id="transfer_note" name="transfer_note" rows="3" maxlength="200"><%= values.transfer_note %></textarea>
+        </div>
+        <div class="form-actions"><button class="btn btn--primary" type="submit">حفظ الإعدادات</button></div>
+      </form>
+
+      <section class="panel">
+        <h2>إزاي بيشتغل التحويل اليدوي</h2>
+        <ul class="notes">
+          <li><span class="notes__body">العميل بيختار الطريقة، بيحوّل المبلغ من تطبيق البنك أو المحفظة، وبيرفع صورة التحويل.</span></li>
+          <li><span class="notes__body">الطلب بيتسجل بحالة «بانتظار تأكيد التحويل» والمخزون بيتحجز، بس الطلب مش مؤكد.</span></li>
+          <li><span class="notes__body">انت بتراجع التحويل على حسابك، وبعدين تأكّد أو ترفض من صفحة الطلب.</span></li>
+          <li><span class="notes__body">الرفض بيرجّع الكميات للمخزون تلقائياً. مفيش أي تأكيد تلقائي — التأكيد بيدك.</span></li>
+        </ul>
+        <p class="muted small">كل تعديل هنا وكل تأكيد أو رفض بيتسجل في سجل العمليات باسم المستخدم والوقت.</p>
+      </section>
+    </div>
+  </main>
+</div>
+<%- include('partials/foot') %>

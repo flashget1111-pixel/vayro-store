@@ -1,0 +1,160 @@
+<%- include('partials/head', { title: title }) %>
+<div class="admin-shell">
+  <%- include('partials/nav', { active: active }) %>
+  <main class="admin-main">
+    <%- include('../partials/flash') %>
+    <header class="admin-head">
+      <div>
+        <a class="link-btn" href="/admin/orders">← كل الطلبات</a>
+        <h1><%= order.order_number %></h1>
+        <p class="muted"><%= fmtDate(order.placed_at) %> · <%= order.itemCount %> قطعة</p>
+      </div>
+      <div class="admin-head__actions">
+        <span class="status status--<%= statusMeta(order.status).tone %>"><%= statusMeta(order.status).label %></span>
+        <a class="btn btn--ghost" href="/admin/orders/<%= order.id %>/invoice" target="_blank" rel="noopener">فاتورة / طباعة</a>
+      </div>
+    </header>
+
+    <div class="admin-grid admin-grid--order">
+      <section class="panel">
+        <h2>المنتجات</h2>
+        <table class="table table--compact">
+          <thead><tr><th>المنتج</th><th>اللون / المقاس</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
+          <tbody>
+            <% order.items.forEach(function (item) { %>
+              <tr>
+                <td><%= item.product_name %><br><span class="muted mono"><%= item.sku %></span></td>
+                <td><%= item.variant_label %></td>
+                <td><%= item.quantity %></td>
+                <td><%= fmt(item.unit_price) %></td>
+                <td><%= fmt(item.line_total) %></td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+
+        <dl class="totals">
+          <div><dt>الإجمالي الفرعي</dt><dd><%= fmt(order.subtotal) %></dd></div>
+          <% if (order.discount_total) { %><div><dt>الخصم <%= order.coupon_code ? '(' + order.coupon_code + ')' : '' %></dt><dd>− <%= fmt(order.discount_total) %></dd></div><% } %>
+          <div><dt>الشحن</dt><dd><%= fmt(order.shipping_total) %></dd></div>
+          <div class="totals__grand"><dt>الإجمالي</dt><dd><%= fmt(order.grand_total) %></dd></div>
+        </dl>
+
+        <h2>بيانات العميل</h2>
+        <p class="address">
+          <strong><%= order.customer_name %></strong><br>
+          <%= order.phone %><br>
+          <%= order.street %><% if (order.building) { %>، <%= order.building %><% } %><br>
+          <%= order.city %>، <%= order.governorate %>
+        </p>
+        <% if (order.customer_notes) { %><p class="muted">ملاحظات العميل: <%= order.customer_notes %></p><% } %>
+        <% if (order.internal_note) { %><p class="muted">ملاحظة داخلية: <%= order.internal_note %></p><% } %>
+      </section>
+
+      <div class="stack">
+        <% if (order.payment_method !== 'cod') { %>
+          <section class="panel">
+            <h2>تحويل يدوي — <%= paymentMethodLabel(order.payment_method) %></h2>
+            <dl class="summary__rows">
+              <div><dt>اسم اللي حوّل</dt><dd><%= order.sender_name || '—' %></dd></div>
+              <div><dt>رقم المُحوّل</dt><dd dir="ltr"><%= order.sender_phone || '—' %></dd></div>
+              <div><dt>رقم المرجع</dt><dd dir="ltr"><%= order.payment_reference || '—' %></dd></div>
+              <div><dt>حالة الدفع</dt><dd><%= paymentLabel(order.payment_status) %></dd></div>
+              <% if (order.payment_confirmed_at) { %>
+                <div><dt>اتأكد في</dt><dd><%= fmtDate(order.payment_confirmed_at) %></dd></div>
+              <% } %>
+            </dl>
+            <% if (order.transfer_proof) { %>
+              <a class="proof-link" href="/admin/orders/<%= order.id %>/proof" target="_blank" rel="noopener">
+                <img src="/admin/orders/<%= order.id %>/proof" alt="صورة التحويل" loading="lazy">
+                <span>افتح صورة التحويل</span>
+              </a>
+            <% } else { %>
+              <p class="muted small">مفيش صورة تحويل مرفوعة.</p>
+            <% } %>
+            <% if (order.status === 'awaiting_transfer') { %>
+              <div class="transfer-actions">
+                <form action="/admin/orders/<%= order.id %>/status" method="post">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <input type="hidden" name="status" value="confirmed">
+                  <input type="hidden" name="note" value="تم تأكيد استلام التحويل">
+                  <button class="btn btn--primary btn--block" type="submit">تأكيد استلام التحويل</button>
+                </form>
+                <form action="/admin/orders/<%= order.id %>/status" method="post">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <input type="hidden" name="status" value="rejected">
+                  <input type="hidden" name="note" value="التحويل مش وصل — رفض">
+                  <button class="btn btn--danger btn--block" type="submit">رفض (المخزون بيرجع)</button>
+                </form>
+              </div>
+            <% } %>
+          </section>
+        <% } %>
+
+        <section class="panel">
+          <h2>تغيير الحالة</h2>
+          <form action="/admin/orders/<%= order.id %>/status" method="post">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <div class="field">
+              <label for="status">الحالة الجديدة</label>
+              <select id="status" name="status">
+                <% Object.keys(ORDER_STATUS).forEach(function (key) { %>
+                  <option value="<%= key %>" <%= order.status === key ? 'selected' : '' %>><%= ORDER_STATUS[key].label %></option>
+                <% }); %>
+              </select>
+            </div>
+            <div class="field">
+              <label for="note">ملاحظة مع التغيير (اختياري)</label>
+              <input id="note" name="note" maxlength="500">
+            </div>
+            <button class="btn btn--primary btn--block" type="submit">حدّث الحالة</button>
+            <p class="muted small">إلغاء أو رفض الطلب بيرجّع الكميات للمخزون تلقائياً، وكل حركة بتتسجل.</p>
+          </form>
+        </section>
+
+        <section class="panel">
+          <h2>رقم التتبع</h2>
+          <form action="/admin/orders/<%= order.id %>/tracking" method="post" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="text" name="tracking_number" value="<%= order.tracking_number || '' %>" maxlength="60" placeholder="رقم الشحنة" aria-label="رقم التتبع">
+            <button class="btn btn--ghost" type="submit">حفظ</button>
+          </form>
+        </section>
+
+        <section class="panel">
+          <h2>ملاحظات داخلية</h2>
+          <form action="/admin/orders/<%= order.id %>/notes" method="post">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <div class="field">
+              <label class="sr-only" for="body">ملاحظة</label>
+              <textarea id="body" name="body" rows="3" maxlength="1000" placeholder="ملاحظة داخلية مش بتظهر للعميل"></textarea>
+            </div>
+            <button class="btn btn--ghost" type="submit">ضيف ملاحظة</button>
+          </form>
+          <ul class="notes">
+            <% order.notes.forEach(function (n) { %>
+              <li>
+                <span class="notes__body"><%= n.body %></span>
+                <span class="notes__meta"><%= n.admin_name || 'النظام' %> · <%= fmtDate(n.created_at) %></span>
+              </li>
+            <% }); %>
+            <% if (!order.notes.length) { %><li class="muted">مفيش ملاحظات.</li><% } %>
+          </ul>
+        </section>
+
+        <section class="panel">
+          <h2>حركة المخزون</h2>
+          <ul class="notes">
+            <% order.movements.forEach(function (m) { %>
+              <li>
+                <span class="notes__body mono"><%= m.sku %> : <%= m.delta > 0 ? '+' : '' %><%= m.delta %> → <%= m.stock_after %></span>
+                <span class="notes__meta"><%= m.reason %> · <%= fmtDate(m.created_at) %></span>
+              </li>
+            <% }); %>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+<%- include('partials/foot') %>

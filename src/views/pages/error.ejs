@@ -1,0 +1,12 @@
+<%- include('../partials/head', { title: title || 'خطأ' }) %>
+<%- include('../partials/header') %>
+<main id="main" class="container narrow error-page">
+  <span class="error-page__code"><%= status %></span>
+  <h1><%= message %></h1>
+  <% if (typeof hint !== 'undefined' && hint) { %><p class="muted"><%= hint %></p><% } %>
+  <div class="error-page__actions">
+    <a class="btn btn--primary" href="/">الصفحة الرئيسية</a>
+    <a class="btn btn--ghost" href="/shop">المتجر</a>
+  </div>
+</main>
+<%- include('../partials/footer') %>

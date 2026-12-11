@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <title><%= title %></title>
+  <link rel="stylesheet" href="/static/fonts/fonts.css">
+  <link rel="stylesheet" href="/static/css/styles.css">
+  <script src="/static/js/app.js" defer></script>
+</head>
+<body class="invoice-body">
+  <div class="invoice-actions">
+    <button class="btn btn--primary" data-print>اطبع الفاتورة</button>
+  </div>
+  <article class="invoice">
+    <header class="invoice__head">
+      <div>
+        <span class="brand__mark"><%= brand.name %><span class="brand__dot">.</span></span>
+        <p class="muted"><%= brand.tagline %></p>
+      </div>
+      <div class="invoice__meta">
+        <h1>فاتورة</h1>
+        <p class="mono"><%= order.order_number %></p>
+        <p class="muted"><%= fmtDate(order.placed_at) %></p>
+      </div>
+    </header>
+
+    <div class="invoice__parties">
+      <div>
+        <h2>العميل</h2>
+        <p><%= order.customer_name %><br><%= order.phone %></p>
+      </div>
+      <div>
+        <h2>التوصيل</h2>
+        <p><%= order.street %><% if (order.building) { %>، <%= order.building %><% } %><br><%= order.city %>، <%= order.governorate %></p>
+      </div>
+      <div>
+        <h2>الدفع</h2>
+        <p>الدفع عند الاستلام<br><span class="muted"><%= paymentLabel(order.payment_status) %></span></p>
+      </div>
+    </div>
+
+    <table class="table">
+      <thead><tr><th>#</th><th>المنتج</th><th>اللون / المقاس</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
+      <tbody>
+        <% order.items.forEach(function (item, i) { %>
+          <tr>
+            <td><%= i + 1 %></td>
+            <td><%= item.product_name %><br><span class="muted mono"><%= item.sku %></span></td>
+            <td><%= item.variant_label %></td>
+            <td><%= item.quantity %></td>
+            <td><%= fmt(item.unit_price) %></td>
+            <td><%= fmt(item.line_total) %></td>
+          </tr>
+        <% }); %>
+      </tbody>
+    </table>
+
+    <dl class="totals">
+      <div><dt>الإجمالي الفرعي</dt><dd><%= fmt(order.subtotal) %></dd></div>
+      <% if (order.discount_total) { %><div><dt>الخصم</dt><dd>− <%= fmt(order.discount_total) %></dd></div><% } %>
+      <div><dt>الشحن</dt><dd><%= fmt(order.shipping_total) %></dd></div>
+      <div class="totals__grand"><dt>الإجمالي</dt><dd><%= fmt(order.grand_total) %></dd></div>
+    </dl>
+
+    <footer class="invoice__foot muted">
+      <p>فاتورة غير ضريبية - نسخة تطوير. السعر بالجنيه المصري.</p>
+    </footer>
+  </article>
+</body>
+</html>

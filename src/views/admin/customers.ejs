@@ -1,0 +1,31 @@
+<%- include('partials/head', { title: title }) %>
+<div class="admin-shell">
+  <%- include('partials/nav', { active: active }) %>
+  <main class="admin-main">
+    <%- include('../partials/flash') %>
+    <header class="admin-head"><h1>العملاء</h1><span class="muted"><%= rows.length %> عميل</span></header>
+    <form class="toolbar" method="get" action="/admin/customers">
+      <input type="search" name="q" value="<%= q %>" placeholder="اسم أو موبايل">
+      <button class="btn btn--ghost" type="submit">بحث</button>
+    </form>
+    <div class="panel">
+      <table class="table">
+        <thead><tr><th>العميل</th><th>الموبايل</th><th>الطلبات</th><th>إجمالي الشراء</th><th>من تاريخ</th></tr></thead>
+        <tbody>
+          <% rows.forEach(function (c) { %>
+            <tr>
+              <td><%= c.name %><% if (c.is_blocked) { %> <span class="badge badge--out">موقوف</span><% } %></td>
+              <td class="mono"><%= c.phone %></td>
+              <td><%= c.order_count %></td>
+              <td><%= fmt(c.spent) %></td>
+              <td class="muted"><%= fmtDate(c.created_at, { dateOnly: true }) %></td>
+            </tr>
+          <% }); %>
+          <% if (!rows.length) { %><tr><td colspan="5" class="muted">مفيش عملاء.</td></tr><% } %>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted small">حسابات العملاء الكاملة (تسجيل، عناوين محفوظة، مفضلة) هي المرحلة الجاية. دلوقتي كل طلب بينشئ عميل برقم الموبايل.</p>
+  </main>
+</div>
+<%- include('partials/foot') %>

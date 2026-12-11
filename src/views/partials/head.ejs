@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= typeof title !== 'undefined' ? title : brand.name %></title>
+  <meta name="description" content="<%= typeof description !== 'undefined' ? description : brand.tagline %>">
+  <meta name="theme-color" content="#f7f4ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c0c0e" media="(prefers-color-scheme: dark)">
+  <meta property="og:site_name" content="<%= brand.name %>">
+  <meta property="og:title" content="<%= typeof title !== 'undefined' ? title : brand.name %>">
+  <meta property="og:description" content="<%= typeof description !== 'undefined' ? description : brand.tagline %>">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="/static/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/fonts/fonts.css">
+  <link rel="stylesheet" href="/static/css/styles.css">
+  <script src="/static/js/theme.js"></script>
+</head>
+<body class="<%= typeof bodyClass !== 'undefined' ? bodyClass : '' %>">
+<a class="skip-link" href="#main">تخطى للمحتوى</a>

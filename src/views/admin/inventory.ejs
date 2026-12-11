@@ -1,0 +1,40 @@
+<%- include('partials/head', { title: title }) %>
+<div class="admin-shell">
+  <%- include('partials/nav', { active: active }) %>
+  <main class="admin-main">
+    <%- include('../partials/flash') %>
+    <header class="admin-head"><h1>المخزون</h1></header>
+
+    <section class="stat-grid stat-grid--3">
+      <div class="stat"><span class="stat__label">عدد المتغيرات</span><strong class="stat__value"><%= totals.variants %></strong></div>
+      <div class="stat"><span class="stat__label">إجمالي القطع</span><strong class="stat__value"><%= totals.units %></strong></div>
+      <div class="stat"><span class="stat__label">خلص من المخزون</span><strong class="stat__value"><%= totals.out_of_stock %></strong></div>
+    </section>
+
+    <div class="panel">
+      <div class="panel__head"><h2>محتاج تعبئة</h2><span class="muted">المخزون أقل من أو يساوي حد التنبيه</span></div>
+      <table class="table">
+        <thead><tr><th>المنتج</th><th>اللون / المقاس</th><th>الكود</th><th>المخزون</th><th>تعديل سريع</th></tr></thead>
+        <tbody>
+          <% lowStock.forEach(function (v) { %>
+            <tr>
+              <td><a href="/admin/products/<%= v.id.split ? v.id : v.id %>"><%= v.product_name %></a></td>
+              <td><%= v.color_name %> / <%= v.size_code %></td>
+              <td class="muted mono"><%= v.sku %></td>
+              <td><span class="badge <%= v.stock === 0 ? 'badge--out' : 'badge--warn' %>"><%= v.stock %></span></td>
+              <td>
+                <form class="inline-form" action="/admin/inventory/<%= v.id %>" method="post">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <input type="number" name="stock" value="<%= v.stock %>" min="0" class="input-sm" aria-label="المخزون الجديد">
+                  <button class="btn btn--ghost btn--sm" type="submit">حدّث</button>
+                </form>
+              </td>
+            </tr>
+          <% }); %>
+          <% if (!lowStock.length) { %><tr><td colspan="5" class="muted">مفيش حاجة محتاجة تعبئة دلوقتي.</td></tr><% } %>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+<%- include('partials/foot') %>

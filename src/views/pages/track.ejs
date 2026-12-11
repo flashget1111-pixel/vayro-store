@@ -1,0 +1,20 @@
+<%- include('../partials/head', { title: title }) %>
+<%- include('../partials/header') %>
+<main id="main" class="container narrow">
+  <h1 class="page-title">تتبع طلبك</h1>
+  <p class="muted">اكتب رقم الطلب ورقم الموبايل اللي طلبت بيه.</p>
+  <% if (error) { %><div class="alert alert--error"><%= error %></div><% } %>
+  <form action="/track" method="post" class="panel">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="field">
+      <label for="order_number">رقم الطلب</label>
+      <input id="order_number" name="order_number" value="<%= value %>" placeholder="VY-XXXX-XXXX" required maxlength="30">
+    </div>
+    <div class="field">
+      <label for="phone">رقم الموبايل</label>
+      <input id="phone" name="phone" inputmode="numeric" placeholder="01xxxxxxxxx" required maxlength="11">
+    </div>
+    <button class="btn btn--primary" type="submit">اعرض الطلب</button>
+  </form>
+</main>
+<%- include('../partials/footer') %>
