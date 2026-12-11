@@ -304,6 +304,21 @@ test('brute force: the per-IP limiter stops guessing, and an account locks after
   assert.equal(unlocked.loginStatus, 302);
 });
 
+test('password hashing uses the configured cost, and the production default is 12', () => {
+  const { execFileSync } = require('node:child_process');
+  // This run lowers the cost for speed; a real deployment must not inherit that.
+  const out = execFileSync(process.execPath, ['-e', `
+    delete process.env.BCRYPT_COST;
+    const config = require(${JSON.stringify(`${__dirname}/../src/config`)});
+    process.stdout.write(String(config.security.bcryptCost));
+  `]).toString();
+  assert.equal(out, '12', 'the default bcrypt cost must stay 12');
+
+  const auth = require('../src/services/auth');
+  const hash = auth.hashPassword('a-password-for-the-cost-check');
+  assert.equal(Number(hash.split('$')[2]), config.security.bcryptCost, 'the hash carries the configured cost');
+});
+
 test('there is no default admin: a fresh database without ADMIN_PASSWORD has no admin, and weak seed passwords are refused', () => {
   const seedSource = fs.readFileSync(`${__dirname}/../src/db/seed.js`, 'utf8');
   assert.match(seedSource, /length < 12/);

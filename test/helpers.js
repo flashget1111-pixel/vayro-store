@@ -10,6 +10,9 @@ process.env.SESSION_SECRET = 'test-session-secret-that-is-long-enough-1234567890
 process.env.ADMIN_EMAIL = 'admin@test.local';
 process.env.ADMIN_PASSWORD = 'TestPassword123!';
 process.env.BRAND_NAME = 'VAYRO';
+// bcrypt at cost 12 costs seconds per call in a test run; the suite does not need that
+// strength, and security.test.js asserts that the production default is still 12.
+process.env.BCRYPT_COST = '4';
 
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DATABASE_URL) {
@@ -40,10 +43,21 @@ const totp = require('../src/lib/totp');
 
 /** Wipes the test database and rebuilds the sample data. Runs once, before the first server starts. */
 const ready = (async () => {
-  // A clean schema every run: a half-applied migration cannot be repaired by truncating rows.
-  await exec('DROP SCHEMA IF EXISTS public CASCADE');
-  await exec('CREATE SCHEMA public');
+  // Reuse the schema when a previous run already built it; a half-applied migration is
+  // the one case that still needs a rebuild, and it is detected by the migration table.
+  const applied = await all(`SELECT name FROM schema_migrations`).catch(() => []);
+  if (!applied.length) {
+    await exec('DROP SCHEMA IF EXISTS public CASCADE');
+    await exec('CREATE SCHEMA public');
+  }
   await migrate();
+  // Rows are rebuilt every run: tests rely on starting from the sample data, not on
+  // whatever the previous run left behind.
+  const tables = (await all(`SELECT tablename FROM pg_tables
+    WHERE schemaname = 'public' AND tablename <> 'schema_migrations'`)).map((r) => r.tablename);
+  if (tables.length) {
+    await exec(`TRUNCATE TABLE ${tables.map((t) => `"${t}"`).join(', ')} RESTART IDENTITY CASCADE`);
+  }
   await seed();
   const row = await get("SELECT id FROM admins WHERE email = 'admin@test.local'");
   if (row) await twofa.enrollDirect(row.id, TEST_TOTP_SECRET);

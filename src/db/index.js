@@ -21,13 +21,24 @@ types.setTypeParser(1700, (value) => (value === null ? null : Number(value))); /
 const connectionString = process.env.DATABASE_URL || process.env.NEON_DATABASE_URL;
 if (!connectionString) throw new Error('[db] DATABASE_URL is not set');
 
+/** Neon always wants TLS; a local Postgres in CI has none, so decide from the URL. */
+function sslFor(url) {
+  try {
+    const parsed = new URL(url);
+    if (/^(localhost|127\.0\.0\.1|::1)$/.test(parsed.hostname)) return false;
+    return { rejectUnauthorized: false };
+  } catch {
+    return { rejectUnauthorized: false };
+  }
+}
+
 const pool = new Pool({
   connectionString,
   max: Number(process.env.PG_POOL_MAX) || 4,
   idleTimeoutMillis: 10_000,
   connectionTimeoutMillis: 10_000,
   // Neon's pooler terminates TLS with a certificate this runtime does not carry.
-  ssl: { rejectUnauthorized: false },
+  ssl: sslFor(connectionString),
 });
 
 pool.on('error', (err) => console.error('[db] idle client error:', err.message));

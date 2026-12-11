@@ -82,6 +82,11 @@ const config = {
     defaultShipping: Math.round(num(process.env.DEFAULT_SHIPPING_COST, 60) * 100),
     lowStockThreshold: num(process.env.LOW_STOCK_THRESHOLD, 3),
   },
+  security: {
+    // bcrypt work factor for admin passwords. Tests lower it through BCRYPT_COST so the
+    // suite does not spend seconds per login; production always runs the default 12.
+    bcryptCost: Number(process.env.BCRYPT_COST) || 12,
+  },
   adminSeed: {
     email: process.env.ADMIN_EMAIL || '',
     password: process.env.ADMIN_PASSWORD || '',

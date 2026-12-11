@@ -4,7 +4,6 @@
  * Every seeded row is fake: products are placeholders, customers are named
  * "عميل تجريبي" and demo orders carry an internal note saying so.
  */
-const bcrypt = require('bcryptjs');
 const config = require('../config');
 const { all, get, run, tx } = require('./index');
 const { migrate } = require('./migrate');
@@ -24,80 +23,95 @@ async function seedAdmin() {
     return;
   }
   await run('INSERT INTO admins (email, password_hash, name, role) VALUES (?, ?, ?, ?)',
-    [email.toLowerCase(), bcrypt.hashSync(password, 12), name, 'admin']);
+    [email.toLowerCase(), require('../services/auth').hashPassword(password), name, 'admin']);
   console.log(`[seed] admin created: ${email}`);
+}
+
+/** One statement per table: a first deploy seeds a few hundred rows, and a row-by-row
+ *  insert over a network database takes tens of seconds, past a function's time limit. */
+function bulkInsert(table, columns, rows) {
+  if (!rows.length) return null;
+  const values = rows.map(() => `(${columns.map(() => '?').join(', ')})`).join(', ');
+  return { sql: `INSERT INTO ${table} (${columns.join(', ')}) VALUES ${values}`, params: rows.flat() };
+}
+
+async function insertAll(table, columns, rows, { returning = false } = {}) {
+  const statement = bulkInsert(table, columns, rows);
+  if (!statement) return [];
+  const sql = returning ? `${statement.sql} RETURNING id` : statement.sql;
+  const out = await all(sql, statement.params);
+  return returning ? out.map((r) => r.id) : [];
 }
 
 async function seedCatalog() {
   const catIds = {};
-  for (const c of data.categories) {
-    const r = await run('INSERT INTO categories (name, slug, description, sort_order) VALUES (?, ?, ?, ?)',
-      [c.name, c.slug, c.description, c.sort]);
-    catIds[c.slug] = r.lastInsertRowid;
-  }
+  (await insertAll('categories', ['name', 'slug', 'description', 'sort_order'],
+    data.categories.map((c) => [c.name, c.slug, c.description, c.sort]), { returning: true }))
+    .forEach((id, i) => { catIds[data.categories[i].slug] = id; });
+
   const colorIds = {};
-  for (const c of data.colors) {
-    const r = await run('INSERT INTO colors (slug, name, hex) VALUES (?, ?, ?)', [c.slug, c.name, c.hex]);
-    colorIds[c.slug] = r.lastInsertRowid;
-  }
+  (await insertAll('colors', ['slug', 'name', 'hex'],
+    data.colors.map((c) => [c.slug, c.name, c.hex]), { returning: true }))
+    .forEach((id, i) => { colorIds[data.colors[i].slug] = id; });
+
   const sizeIds = {};
-  for (const s of data.sizes) {
-    const r = await run('INSERT INTO sizes (code, label, sort_order) VALUES (?, ?, ?)', [s.code, s.label, s.sort]);
-    sizeIds[s.code] = r.lastInsertRowid;
+  (await insertAll('sizes', ['code', 'label', 'sort_order'],
+    data.sizes.map((s) => [s.code, s.label, s.sort]), { returning: true }))
+    .forEach((id, i) => { sizeIds[data.sizes[i].code] = id; });
+
+  const created = data.products.map((p, index) => ({
+    ...p,
+    created_at: new Date(Date.now() - (data.products.length - index) * 36e5 * 20).toISOString(),
+  }));
+  const productIds = await insertAll('products',
+    ['sku', 'slug', 'name', 'description', 'category_id', 'base_price', 'sale_price', 'status',
+      'is_featured', 'material', 'created_at', 'updated_at'],
+    created.map((p) => [p.sku, p.slug, p.name, p.description, catIds[p.category], p.price, p.sale, 'active',
+      p.featured ? 1 : 0, p.material, p.created_at, p.created_at]), { returning: true });
+  created.forEach((p, i) => { p.id = productIds[i]; });
+
+  const imageRows = [];
+  for (const p of created) {
+    p.colors.forEach((colorSlug, i) => {
+      imageRows.push([p.id, `/static/img/products/${p.slug}-${colorSlug}.svg`,
+        `${p.name} - لون ${data.colors.find((c) => c.slug === colorSlug).name}`, i]);
+    });
+    imageRows.push([p.id, `/static/img/products/${p.slug}-detail.svg`, `${p.name} - تفاصيل القماش`, p.colors.length]);
   }
+  await insertAll('product_images', ['product_id', 'path', 'alt', 'position'], imageRows);
 
-  const created = [];
-  for (const [index, p] of data.products.entries()) {
-    const created_at = new Date(Date.now() - (data.products.length - index) * 36e5 * 20).toISOString();
-    const inserted = await run(`INSERT INTO products
-      (sku, slug, name, description, category_id, base_price, sale_price, status, is_featured, material, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
-    [p.sku, p.slug, p.name, p.description, catIds[p.category], p.price, p.sale,
-      p.featured ? 1 : 0, p.material, created_at, created_at]);
-    const productId = inserted.lastInsertRowid;
-
-    for (const [i, colorSlug] of p.colors.entries()) {
-      await run('INSERT INTO product_images (product_id, path, alt, position) VALUES (?, ?, ?, ?)',
-        [productId, `/static/img/products/${p.slug}-${colorSlug}.svg`,
-          `${p.name} - لون ${data.colors.find((c) => c.slug === colorSlug).name}`, i]);
-    }
-    await run('INSERT INTO product_images (product_id, path, alt, position) VALUES (?, ?, ?, ?)',
-      [productId, `/static/img/products/${p.slug}-detail.svg`, `${p.name} - تفاصيل القماش`, p.colors.length]);
-
+  const variantRows = [];
+  for (const p of created) {
     for (const colorSlug of p.colors) {
       const stockForColor = p.stock[colorSlug] || {};
       for (const s of data.sizes) {
-        const stock = stockForColor[s.code] ?? 0;
-        const variant = await run(`INSERT INTO product_variants
-          (product_id, color_id, size_id, sku, stock, low_stock_threshold)
-          VALUES (?, ?, ?, ?, ?, ?)`,
-        [productId, colorIds[colorSlug], sizeIds[s.code],
-          `${p.sku}-${colorSlug.toUpperCase()}-${s.code}`, stock, config.commerce.lowStockThreshold]);
-        if (stock > 0) {
-          await run(`INSERT INTO inventory_movements
-            (variant_id, delta, reason, note, stock_after) VALUES (?, ?, 'seed', ?, ?)`,
-          [variant.lastInsertRowid, stock, 'بضاعة أول المدة (بيانات تجريبية)', stock]);
-        }
+        variantRows.push([p.id, colorIds[colorSlug], sizeIds[s.code],
+          `${p.sku}-${colorSlug.toUpperCase()}-${s.code}`, stockForColor[s.code] ?? 0,
+          config.commerce.lowStockThreshold]);
       }
     }
-    created.push({ ...p, id: productId });
   }
+  const variantIds = await insertAll('product_variants',
+    ['product_id', 'color_id', 'size_id', 'sku', 'stock', 'low_stock_threshold'], variantRows, { returning: true });
+
+  const movementRows = variantRows
+    .map((row, i) => ({ variantId: variantIds[i], stock: row[4] }))
+    .filter((v) => v.stock > 0)
+    .map((v) => [v.variantId, v.stock, 'seed', 'بضاعة أول المدة (بيانات تجريبية)', v.stock]);
+  await insertAll('inventory_movements', ['variant_id', 'delta', 'reason', 'note', 'stock_after'], movementRows);
+
   return created;
 }
 
 async function seedShipping() {
-  for (const [gov, cost, min, max] of data.shippingZones) {
-    await run('INSERT INTO shipping_zones (governorate, cost, free_over, eta_min_days, eta_max_days) VALUES (?, ?, ?, ?, ?)',
-      [gov, cost, config.commerce.freeShippingOver, min, max]);
-  }
+  await insertAll('shipping_zones',
+    ['governorate', 'cost', 'free_over', 'eta_min_days', 'eta_max_days'],
+    data.shippingZones.map(([gov, cost, min, max]) => [gov, cost, config.commerce.freeShippingOver, min, max]));
 }
 
 async function seedCoupons() {
-  for (const c of data.coupons) {
-    await run(`INSERT INTO coupons
-      (code, type, value, min_subtotal, max_uses, is_active, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [c.code, c.type, c.value, c.min_subtotal, c.max_uses, c.is_active, c.ends_at || null]);
-  }
+  await insertAll('coupons', ['code', 'type', 'value', 'min_subtotal', 'max_uses', 'is_active', 'ends_at'],
+    data.coupons.map((c) => [c.code, c.type, c.value, c.min_subtotal, c.max_uses, c.is_active, c.ends_at || null]));
 }
 
 async function seedDemoOrders(products) {

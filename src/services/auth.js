@@ -1,11 +1,14 @@
 'use strict';
 const bcrypt = require('bcryptjs');
+const config = require('../config');
 const { get: dbGet, run } = require('../db');
+
+const BCRYPT_COST = config.security.bcryptCost;
 const { log } = require('./audit');
 
 // Compared against when the email is unknown, so a wrong email and a wrong
 // password take about the same time (no account enumeration by timing).
-const DUMMY_HASH = bcrypt.hashSync('not-a-real-password-0123456789', 12);
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password-0123456789', BCRYPT_COST);
 
 const MAX_FAILURES = 10;
 const LOCK_MINUTES = 15;
@@ -39,7 +42,7 @@ async function authenticate(email, password, { ip = null } = {}) {
 }
 
 function hashPassword(password) {
-  return bcrypt.hashSync(password, 12);
+  return bcrypt.hashSync(password, BCRYPT_COST);
 }
 
 module.exports = { authenticate, hashPassword };
