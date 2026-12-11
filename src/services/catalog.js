@@ -21,7 +21,7 @@ async function attachMeta(rows) {
   if (!rows.length) return rows;
   const ids = rows.map((r) => r.id);
   const colors = await all(`
-    SELECT DISTINCT v.product_id, c.slug, c.name, c.hex
+    SELECT DISTINCT v.product_id, c.slug, c.name, c.hex, c.id AS color_id
     FROM product_variants v JOIN colors c ON c.id = v.color_id
     WHERE v.product_id IN (${placeholders(ids.length)}) AND v.is_active = 1
     ORDER BY c.id`, ids);

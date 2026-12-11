@@ -71,12 +71,22 @@ async function get(sql, params = []) {
   return res.rows[0];
 }
 
+/** True when the error is "column id does not exist": the table is keyed by something else. */
+const noIdColumn = (err) => err && err.code === '42703' && /"id"/.test(String(err.message));
+
 /** Returns { changes, lastInsertRowid } like better-sqlite3's run(). */
 async function run(sql, params = []) {
-  let text = prepare(sql);
-  if (/^\s*insert/i.test(text) && !/returning/i.test(text)) text += ' RETURNING id';
-  const res = await pool.query(text, params);
-  return { changes: res.rowCount, lastInsertRowid: res.rows[0] ? res.rows[0].id : undefined };
+  const base = prepare(sql);
+  const wantsId = /^\s*insert/i.test(base) && !/returning/i.test(base);
+  try {
+    const res = await pool.query(wantsId ? `${base} RETURNING id` : base, params);
+    return { changes: res.rowCount, lastInsertRowid: res.rows[0] ? res.rows[0].id : undefined };
+  } catch (err) {
+    // A table keyed by something other than an id (settings) has no id to return.
+    if (!wantsId || !noIdColumn(err)) throw err;
+    const res = await pool.query(base, params);
+    return { changes: res.rowCount, lastInsertRowid: undefined };
+  }
 }
 
 async function exec(sql) {
@@ -93,10 +103,16 @@ async function tx(fn) {
     all: async (sql, params = []) => (await client.query(prepare(sql), params)).rows,
     get: async (sql, params = []) => (await client.query(prepare(sql), params)).rows[0],
     run: async (sql, params = []) => {
-      let text = prepare(sql);
-      if (/^\s*insert/i.test(text) && !/returning/i.test(text)) text += ' RETURNING id';
-      const res = await client.query(text, params);
-      return { changes: res.rowCount, lastInsertRowid: res.rows[0] ? res.rows[0].id : undefined };
+      const base = prepare(sql);
+      const wantsId = /^\s*insert/i.test(base) && !/returning/i.test(base);
+      try {
+        const res = await client.query(wantsId ? `${base} RETURNING id` : base, params);
+        return { changes: res.rowCount, lastInsertRowid: res.rows[0] ? res.rows[0].id : undefined };
+      } catch (err) {
+        if (!wantsId || !noIdColumn(err)) throw err;
+        const res = await client.query(base, params);
+        return { changes: res.rowCount, lastInsertRowid: undefined };
+      }
     },
     exec: async (sql) => { await client.query(translate(sql)); },
   };

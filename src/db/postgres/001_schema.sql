@@ -227,7 +227,7 @@ CREATE TABLE product_images (
   position   integer NOT NULL DEFAULT 0
 );
 
-CREATE TABLE schema_migrations (
+CREATE TABLE IF NOT EXISTS schema_migrations (
     name text PRIMARY KEY, applied_at text NOT NULL DEFAULT to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'));
 
 CREATE TABLE sessions (
