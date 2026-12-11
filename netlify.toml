@@ -6,7 +6,7 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
   external_node_modules = ["better-sqlite3"]
-  included_files = ["src/views/**", "src/public/**", "src/content/**", "src/db/migrations/**", "node_modules/better-sqlite3/**"]
+  included_files = ["src/views/**", "src/public/**", "src/content/**", "src/db/migrations/**", "src/db/postgres/**"]
 
 # Static files are served by Netlify's CDN from src/public, not by the function.
 # Without this every stylesheet, script and font is its own function call, and a
