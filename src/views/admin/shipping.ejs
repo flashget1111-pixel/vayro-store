@@ -1,0 +1,67 @@
+<%- include('partials/head', { title: title }) %>
+<div class="admin-shell">
+  <%- include('partials/nav', { active: active }) %>
+  <main class="admin-main">
+    <%- include('../partials/flash') %>
+    <header class="admin-head"><h1>الشحن</h1><span class="muted"><%= zones.length %> محافظة</span></header>
+
+    <form method="post" action="/admin/shipping">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="zone_ids" value="<%= zones.map(function (z) { return z.id; }).join(',') %>">
+      <div class="panel">
+        <table class="table">
+          <thead>
+            <tr><th>المحافظة</th><th>سعر الشحن (ج.م)</th><th>مجاني فوق (ج.م)</th><th>من يوم</th><th>إلى يوم</th><th></th></tr>
+          </thead>
+          <tbody>
+            <% zones.forEach(function (z) { %>
+              <tr>
+                <td><%= z.governorate %></td>
+                <td><input class="input--price" type="number" step="0.01" min="0" name="zone-<%= z.id %>-cost" value="<%= (z.cost / 100).toFixed(2) %>" aria-label="سعر الشحن <%= z.governorate %>"></td>
+                <td><input class="input--price" type="number" step="0.01" min="0" name="zone-<%= z.id %>-free_over" value="<%= z.free_over ? (z.free_over / 100).toFixed(2) : '' %>" placeholder="بدون" aria-label="مجاني فوق <%= z.governorate %>"></td>
+                <td><input class="input--days" type="number" min="0" max="60" name="zone-<%= z.id %>-eta_min_days" value="<%= z.eta_min_days %>" aria-label="من يوم"></td>
+                <td><input class="input--days" type="number" min="0" max="90" name="zone-<%= z.id %>-eta_max_days" value="<%= z.eta_max_days %>" aria-label="إلى يوم"></td>
+                <td>
+                  <button class="link-btn link-btn--danger" type="submit" form="del-<%= z.id %>">مسح</button>
+                </td>
+              </tr>
+            <% }); %>
+            <% if (!zones.length) { %><tr><td colspan="6" class="muted">مفيش محافظات مضافة.</td></tr><% } %>
+          </tbody>
+        </table>
+      </div>
+      <button class="btn btn--primary" type="submit">حفظ الجدول</button>
+    </form>
+
+    <% zones.forEach(function (z) { %>
+      <form id="del-<%= z.id %>" method="post" action="/admin/shipping/<%= z.id %>/delete" data-confirm="تمسح محافظة <%= z.governorate %>؟">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      </form>
+    <% }); %>
+
+    <div class="panel panel--spaced">
+      <div class="panel__head">إضافة محافظة</div>
+      <form class="form-row" method="post" action="/admin/shipping/add">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <label class="field">
+          <span class="field__label">المحافظة</span>
+          <input type="text" name="governorate" required maxlength="60">
+        </label>
+        <label class="field">
+          <span class="field__label">سعر الشحن (ج.م)</span>
+          <input type="number" step="0.01" min="0" name="cost" value="60" required>
+        </label>
+        <label class="field">
+          <span class="field__label">من يوم</span>
+          <input type="number" min="0" max="60" name="eta_min_days" value="2">
+        </label>
+        <label class="field">
+          <span class="field__label">إلى يوم</span>
+          <input type="number" min="0" max="90" name="eta_max_days" value="5">
+        </label>
+        <button class="btn btn--ghost" type="submit">إضافة</button>
+      </form>
+    </div>
+  </main>
+</div>
+<%- include('partials/foot') %>

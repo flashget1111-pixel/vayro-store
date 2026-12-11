@@ -6,7 +6,7 @@ const { log } = require('./audit');
 const STATUSES = ['pending', 'awaiting_transfer', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled', 'rejected'];
 const CLOSED = ['cancelled', 'rejected'];
 
-function list({ q = '', status = '', page = 1, perPage = 20, from = '', to = '' } = {}) {
+function list({ q = '', status = '', payment = '', page = 1, perPage = 20, from = '', to = '' } = {}) {
   const where = [];
   const params = [];
   if (q) {
@@ -15,6 +15,7 @@ function list({ q = '', status = '', page = 1, perPage = 20, from = '', to = '' 
     params.push(like, like, like);
   }
   if (status && STATUSES.includes(status)) { where.push('o.status = ?'); params.push(status); }
+  if (payment && ['cod', 'instapay', 'wallet'].includes(payment)) { where.push('o.payment_method = ?'); params.push(payment); }
   if (from) { where.push('o.placed_at >= ?'); params.push(from); }
   if (to) { where.push('o.placed_at <= ?'); params.push(to); }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
@@ -42,6 +43,23 @@ function get(id) {
     JOIN product_variants v ON v.id = m.variant_id WHERE m.order_id = ? ORDER BY m.id`).all(id);
   order.itemCount = order.items.reduce((s, i) => s + i.quantity, 0);
   return order;
+}
+
+/** Changes several orders at once; each one goes through the normal status rules. */
+function bulkStatus(ids, status, ctx = {}) {
+  const list = [...new Set((ids || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 100);
+  if (!list.length) throw new AppError(400, 'مختارتش أي طلب.');
+  if (!STATUSES.includes(status)) throw new AppError(400, 'حالة الطلب غير معروفة.');
+  const results = { changed: 0, skipped: 0, failed: 0 };
+  for (const id of list) {
+    try {
+      const out = updateStatus(id, status, ctx);
+      if (out.changed) results.changed += 1; else results.skipped += 1;
+    } catch (err) {
+      if (err instanceof AppError) results.failed += 1; else throw err;
+    }
+  }
+  return results;
 }
 
 function byNumber(orderNumber) {
@@ -133,4 +151,4 @@ function addNote(id, body, { adminId, ip }) {
   return { ok: true };
 }
 
-module.exports = { list, get, byNumber, updateStatus, setTracking, addNote, STATUSES };
+module.exports = { bulkStatus, list, get, byNumber, updateStatus, setTracking, addNote, STATUSES };

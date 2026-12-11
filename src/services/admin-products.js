@@ -187,6 +187,26 @@ function updateVariant(variantId, body, { adminId, ip, productId = null }) {
   });
 }
 
+/** Price straight from the products list, in pounds from the form and piastres in the database. */
+function setPrice(id, { base_price, sale_price }, { adminId, ip } = {}) {
+  const product = db.prepare('SELECT * FROM products WHERE id = ?').get(Number(id));
+  if (!product) throw new AppError(404, 'المنتج مش موجود.');
+  const toPiastres = (value) => {
+    if (value === null || value === undefined || String(value).trim() === '') return null;
+    const n = Number(String(value).replace(/[^0-9.]/g, ''));
+    return Number.isFinite(n) ? Math.max(0, Math.round(n * 100)) : null;
+  };
+  const base = toPiastres(base_price);
+  const sale = toPiastres(sale_price);
+  if (!base) throw new AppError(400, 'السعر لازم يكون رقم أكبر من صفر.');
+  if (sale && sale >= base) throw new AppError(400, 'سعر الخصم لازم يكون أقل من السعر الأصلي.');
+  db.prepare('UPDATE products SET base_price = ?, sale_price = ?, updated_at = ? WHERE id = ?')
+    .run(base, sale, new Date().toISOString(), product.id);
+  log({ actorType: 'admin', actorId: adminId, action: 'product.price', entity: 'product', entityId: product.id,
+    meta: { from: product.base_price, to: base, sale }, ip });
+  return { ok: true };
+}
+
 function remove(id, { adminId, ip }) {
   const used = db.prepare('SELECT COUNT(*) AS c FROM order_items WHERE product_id = ?').get(id).c;
   if (used > 0) {
@@ -201,4 +221,4 @@ function remove(id, { adminId, ip }) {
   return { ok: true };
 }
 
-module.exports = { list, get, create, update, setStatus, addImages, deleteImage, updateVariant, remove, slugify };
+module.exports = { list, get, create, update, setStatus, setPrice, addImages, deleteImage, updateVariant, remove, slugify };

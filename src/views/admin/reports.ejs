@@ -1,0 +1,59 @@
+<%- include('partials/head', { title: title }) %>
+<div class="admin-shell">
+  <%- include('partials/nav', { active: active }) %>
+  <main class="admin-main">
+    <%- include('../partials/flash') %>
+    <header class="admin-head"><h1>التقارير</h1><span class="muted">من <%= from %> إلى <%= to %></span></header>
+
+    <form class="toolbar" method="get" action="/admin/reports">
+      <input type="date" name="from" value="<%= from %>" aria-label="من تاريخ">
+      <input type="date" name="to" value="<%= to %>" aria-label="إلى تاريخ">
+      <button class="btn btn--ghost" type="submit">اعرض</button>
+    </form>
+
+    <div class="admin-grid">
+      <div class="panel"><div class="panel__head">إجمالي المبيعات</div><p class="stat"><%= fmt(summary.revenue) %></p></div>
+      <div class="panel"><div class="panel__head">عدد الطلبات</div><p class="stat"><%= summary.live_orders %></p></div>
+      <div class="panel"><div class="panel__head">متوسط الطلب</div><p class="stat"><%= fmt(summary.average) %></p></div>
+      <div class="panel"><div class="panel__head">عملاء اشتروا</div><p class="stat"><%= summary.customers %></p></div>
+    </div>
+
+    <div class="panel panel--spaced">
+      <div class="panel__head">تصدير</div>
+      <div class="form-row">
+        <a class="btn btn--ghost" href="/admin/reports/sales.csv?from=<%= from %>&to=<%= to %>">الطلبات (CSV)</a>
+        <a class="btn btn--ghost" href="/admin/reports/products.csv?from=<%= from %>&to=<%= to %>">المنتجات (CSV)</a>
+        <a class="btn btn--ghost" href="/admin/reports/stock.csv?from=<%= from %>&to=<%= to %>">المخزون (CSV)</a>
+        <a class="btn btn--ghost" href="/admin/reports/customers.csv?from=<%= from %>&to=<%= to %>">العملاء (CSV)</a>
+      </div>
+      <p class="muted">ملفات CSV تفتح في Excel بالعربي. تقرير الأرباح الحقيقي محتاج تكلفة الشراء لكل منتج، ودي مش مسجلة دلوقتي.</p>
+    </div>
+
+    <div class="panel panel--spaced">
+      <div class="panel__head">المبيعات اليومية</div>
+      <table class="table">
+        <thead><tr><th>اليوم</th><th>طلبات</th><th>الإجمالي</th></tr></thead>
+        <tbody>
+          <% days.forEach(function (d) { %>
+            <tr><td class="mono"><%= d.day %></td><td><%= d.orders %></td><td><%= fmt(d.revenue) %></td></tr>
+          <% }); %>
+          <% if (!days.length) { %><tr><td colspan="3" class="muted">مفيش مبيعات في الفترة دي.</td></tr><% } %>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="panel panel--spaced">
+      <div class="panel__head">أكثر المنتجات مبيعاً</div>
+      <table class="table">
+        <thead><tr><th>المنتج</th><th>الكود</th><th>القطع</th><th>الإيراد</th></tr></thead>
+        <tbody>
+          <% top.forEach(function (t) { %>
+            <tr><td><%= t.name %></td><td class="muted mono"><%= t.sku %></td><td><%= t.units %></td><td><%= fmt(t.revenue) %></td></tr>
+          <% }); %>
+          <% if (!top.length) { %><tr><td colspan="4" class="muted">مفيش مبيعات في الفترة دي.</td></tr><% } %>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+<%- include('partials/foot') %>

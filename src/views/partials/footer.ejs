@@ -3,6 +3,14 @@
     <div class="footer__brand">
       <span class="brand__mark brand__mark--footer"><%= brand.name %><span class="brand__dot">.</span></span>
       <p><%= brand.tagline %></p>
+      <% if (site && (site.contact_whatsapp || site.contact_phone || site.contact_email)) { %>
+        <ul class="footer__contact">
+          <% if (site.contact_whatsapp) { %><li><a href="https://wa.me/<%= site.contact_whatsapp.replace(/[^0-9]/g, '') %>" rel="noopener">واتساب: <%= site.contact_whatsapp %></a></li><% } %>
+          <% if (site.contact_phone) { %><li><a href="tel:<%= site.contact_phone.replace(/[^0-9+]/g, '') %>">تليفون: <%= site.contact_phone %></a></li><% } %>
+          <% if (site.contact_email) { %><li><a href="mailto:<%= site.contact_email %>"><%= site.contact_email %></a></li><% } %>
+          <% if (site.contact_address) { %><li class="muted"><%= site.contact_address %></li><% } %>
+        </ul>
+      <% } %>
       <p class="footer__note">الأسعار بالجنيه المصري. الدفع عند الاستلام متاح. التحويل اليدوي بيظهر عند تفعيله، والدفع بالبطاقة غير متاح.</p>
     </div>
     <div>

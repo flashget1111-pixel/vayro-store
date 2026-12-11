@@ -1,3 +1,6 @@
+<% if (typeof site !== 'undefined' && site && site.announcement) { %>
+  <div class="announcement-bar"><%= site.announcement %></div>
+<% } %>
 <% if (typeof previewBanner !== 'undefined' && previewBanner) { %><div class="preview-banner">نسخة تجريبية للمعاينة: بيانات وهمية، متحوّلش فلوس ومتدخّلش بيانات حقيقية.</div><% } %>
 <div class="announce">
   <div class="announce__track">

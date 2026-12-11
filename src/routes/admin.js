@@ -8,6 +8,9 @@ const orders = require('../services/orders');
 const inventory = require('../services/inventory');
 const settingsService = require('../services/settings');
 const audit = require('../services/audit');
+const shipping = require('../services/shipping');
+const categories = require('../services/categories');
+const reports = require('../services/reports');
 const { requireAdmin } = require('../lib/middleware');
 const totp = require('../lib/totp');
 const twofa = require('../services/twofa');
@@ -171,15 +174,35 @@ router.get('/', (req, res) => {
 /* -------------------------------------------------------------- orders */
 
 router.get('/orders', (req, res) => {
-  const result = orders.list({
+  const filters = {
     q: String(req.query.q || '').trim(),
     status: String(req.query.status || ''),
-    page: Number(req.query.page) || 1,
-  });
+    payment: String(req.query.payment || ''),
+    from: String(req.query.from || ''),
+    to: String(req.query.to || ''),
+  };
+  const result = orders.list({ ...filters, page: Number(req.query.page) || 1 });
   res.render('admin/orders', {
-    title: 'الطلبات', active: 'orders', result,
-    q: req.query.q || '', status: req.query.status || '',
+    title: 'الطلبات', active: 'orders', result, filters,
+    q: filters.q, status: filters.status, payment: filters.payment, from: filters.from, to: filters.to,
   });
+});
+
+router.post('/orders/bulk', adminWriteLimiter, (req, res, next) => {
+  try {
+    const raw = req.body.ids;
+    const ids = (Array.isArray(raw) ? raw : String(raw || '').split(','))
+      .map((value) => Number(String(value).trim()))
+      .filter((value) => Number.isInteger(value) && value > 0);
+    const result = orders.bulkStatus(ids, String(req.body.status || ''), {
+      adminId: req.session.admin.id, ip: req.ip, note: 'تغيير جماعي',
+    });
+    req.flash('success', `اتغير ${result.changed} طلب${result.skipped ? `، ${result.skipped} زي ما هو` : ''}${result.failed ? `، ${result.failed} فشل` : ''}.`);
+    res.redirect('/admin/orders');
+  } catch (err) {
+    if (err instanceof AppError) { req.flash('error', err.message); return res.redirect('/admin/orders'); }
+    next(err);
+  }
 });
 
 router.get('/orders/:id', (req, res, next) => {
@@ -371,6 +394,182 @@ router.post('/settings', adminWriteLimiter, (req, res, next) => {
     req.flash('success', result.changed ? 'الإعدادات اتحفظت.' : 'مفيش تغيير.');
     res.redirect('/admin/settings');
   } catch (err) { next(err); }
+});
+
+/* ------------------------------------------------------------- shipping */
+
+router.get('/shipping', (req, res) => {
+  res.render('admin/shipping', {
+    title: 'الشحن', active: 'shipping', zones: shipping.zones(), errors: {},
+  });
+});
+
+router.post('/shipping', adminWriteLimiter, (req, res, next) => {
+  try {
+    const rows = String(req.body.zone_ids || '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean)
+      .map((id) => ({
+        id,
+        cost: req.body[`zone-${id}-cost`],
+        free_over: req.body[`zone-${id}-free_over`],
+        eta_min_days: req.body[`zone-${id}-eta_min_days`],
+        eta_max_days: req.body[`zone-${id}-eta_max_days`],
+      }));
+    const result = shipping.saveAll(rows, { adminId: req.session.admin.id, ip: req.ip });
+    req.flash('success', result.changed ? 'أسعار الشحن اتحفظت.' : 'مفيش تغيير.');
+    res.redirect('/admin/shipping');
+  } catch (err) {
+    if (err instanceof AppError) { req.flash('error', err.message); return res.redirect('/admin/shipping'); }
+    next(err);
+  }
+});
+
+router.post('/shipping/add', adminWriteLimiter, (req, res, next) => {
+  try {
+    shipping.addZone(req.body, { adminId: req.session.admin.id, ip: req.ip });
+    req.flash('success', 'المحافظة اتضافت.');
+  } catch (err) {
+    if (!(err instanceof AppError)) return next(err);
+    req.flash('error', err.message);
+  }
+  res.redirect('/admin/shipping');
+});
+
+router.post('/shipping/:id/delete', adminWriteLimiter, (req, res, next) => {
+  try {
+    shipping.removeZone(Number(req.params.id), { adminId: req.session.admin.id, ip: req.ip });
+    req.flash('success', 'المحافظة اتمسحت.');
+  } catch (err) {
+    if (!(err instanceof AppError)) return next(err);
+    req.flash('error', err.message);
+  }
+  res.redirect('/admin/shipping');
+});
+
+/* ----------------------------------------------------------- site setup */
+
+router.get('/site', (req, res) => {
+  res.render('admin/site', {
+    title: 'الموقع', active: 'site', values: settingsService.all(),
+    categories: categories.all(), errors: {},
+  });
+});
+
+router.post('/site', adminWriteLimiter, (req, res, next) => {
+  try {
+    const result = settingsService.updateSite(req.body, { adminId: req.session.admin.id, ip: req.ip });
+    req.flash('success', result.changed ? 'بيانات المتجر اتحفظت.' : 'مفيش تغيير.');
+    res.redirect('/admin/site');
+  } catch (err) { next(err); }
+});
+
+router.post('/site/categories', adminWriteLimiter, (req, res, next) => {
+  try {
+    categories.create(req.body, { adminId: req.session.admin.id, ip: req.ip });
+    req.flash('success', 'التصنيف اتضاف.');
+  } catch (err) {
+    if (!(err instanceof AppError)) return next(err);
+    req.flash('error', err.message);
+  }
+  res.redirect('/admin/site');
+});
+
+router.post('/site/categories/:id/toggle', adminWriteLimiter, (req, res, next) => {
+  try {
+    categories.setActive(Number(req.params.id), req.body.is_active === '1',
+      { adminId: req.session.admin.id, ip: req.ip });
+    req.flash('success', 'حالة التصنيف اتغيرت.');
+  } catch (err) { return next(err); }
+  res.redirect('/admin/site');
+});
+
+router.post('/site/categories/:id/delete', adminWriteLimiter, (req, res, next) => {
+  try {
+    categories.remove(Number(req.params.id), { adminId: req.session.admin.id, ip: req.ip });
+    req.flash('success', 'التصنيف اتمسح.');
+  } catch (err) {
+    if (!(err instanceof AppError)) return next(err);
+    req.flash('error', err.message);
+  }
+  res.redirect('/admin/site');
+});
+
+/* -------------------------------------------------------------- reports */
+
+function reportRange(query) {
+  const today = new Date().toISOString().slice(0, 10);
+  const from = String(query.from || '').slice(0, 10) || today.slice(0, 8) + '01';
+  const to = String(query.to || '').slice(0, 10) || today;
+  return { from, to };
+}
+
+router.get('/reports', (req, res) => {
+  const { from, to } = reportRange(req.query);
+  res.render('admin/reports', {
+    title: 'التقارير', active: 'reports', from, to,
+    summary: reports.summary(from, to),
+    days: reports.salesByDay(from, to).slice(0, 31),
+    top: reports.topProducts(from, to, 10),
+  });
+});
+
+router.get('/reports/:type.csv', (req, res, next) => {
+  const { from, to } = reportRange(req.query);
+  const type = String(req.params.type);
+  const money = (v) => (Number(v || 0) / 100).toFixed(2);
+  let columns; let rows; let name;
+  if (type === 'sales') {
+    name = 'sales';
+    columns = [
+      { key: 'order_number', label: 'رقم الطلب' },
+      { key: 'placed_at', label: 'التاريخ' },
+      { key: 'customer_name', label: 'العميل' },
+      { key: 'phone', label: 'الموبايل' },
+      { key: 'governorate', label: 'المحافظة' },
+      { key: 'payment_method', label: 'طريقة الدفع' },
+      { key: 'status', label: 'الحالة' },
+      { label: 'الإجمالي', value: (r) => money(r.grand_total) },
+    ];
+    rows = reports.ordersReport(from, to, 2000);
+  } else if (type === 'products') {
+    name = 'products';
+    columns = [
+      { key: 'name', label: 'المنتج' },
+      { key: 'sku', label: 'الكود' },
+      { key: 'units', label: 'القطع المتباعة' },
+      { label: 'الإيراد', value: (r) => money(r.revenue) },
+    ];
+    rows = reports.topProducts(from, to, 500);
+  } else if (type === 'stock') {
+    name = 'stock';
+    columns = [
+      { key: 'name', label: 'المنتج' },
+      { key: 'sku', label: 'كود المنتج' },
+      { key: 'color', label: 'اللون' },
+      { key: 'size', label: 'المقاس' },
+      { key: 'variant_sku', label: 'كود المتغير' },
+      { key: 'stock', label: 'المخزون' },
+    ];
+    rows = reports.stock();
+  } else if (type === 'customers') {
+    name = 'customers';
+    columns = [
+      { key: 'name', label: 'العميل' },
+      { key: 'phone', label: 'الموبايل' },
+      { key: 'orders', label: 'عدد الطلبات' },
+      { label: 'إجمالي الشراء', value: (r) => money(r.spent) },
+      { key: 'last_order', label: 'آخر طلب' },
+    ];
+    rows = reports.customers(from, to, 2000);
+  } else {
+    return next();
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="vayro-${name}-${from}-to-${to}.csv"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(reports.toCsv(columns, rows));
 });
 
 /* --------------------------------------------------------------- audit */

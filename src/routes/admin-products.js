@@ -134,6 +134,17 @@ router.post('/products/:id/status', adminWriteLimiter, (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+router.post('/products/:id/price', adminWriteLimiter, (req, res, next) => {
+  try {
+    products.setPrice(Number(req.params.id), req.body, { adminId: req.session.admin.id, ip: req.ip });
+    req.flash('success', 'السعر اتحدّث.');
+  } catch (err) {
+    if (!(err instanceof AppError)) return next(err);
+    req.flash('error', err.message);
+  }
+  res.redirect('/admin/products');
+});
+
 router.post('/products/:id/delete', adminWriteLimiter, (req, res, next) => {
   try {
     products.remove(Number(req.params.id), { adminId: req.session.admin.id, ip: req.ip });

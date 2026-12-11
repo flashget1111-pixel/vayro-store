@@ -22,7 +22,7 @@
     <div class="panel">
       <table class="table">
         <thead>
-          <tr><th>المنتج</th><th>الكود</th><th>التصنيف</th><th>السعر</th><th>المخزون</th><th>الحالة</th><th></th></tr>
+          <tr><th>المنتج</th><th>الكود</th><th>التصنيف</th><th>السعر (ج.م)</th><th>المخزون</th><th>الحالة</th><th></th></tr>
         </thead>
         <tbody>
           <% result.rows.forEach(function (p) { %>
@@ -36,14 +36,22 @@
               <td class="muted"><%= p.sku %></td>
               <td class="muted"><%= p.category_name %></td>
               <td>
-                <% if (p.sale_price) { %>
-                  <span><%= fmt(p.sale_price) %></span>
-                  <s class="muted"><%= fmt(p.base_price) %></s>
-                <% } else { %><%= fmt(p.base_price) %><% } %>
+                <form class="inline-form" method="post" action="/admin/products/<%= p.id %>/price">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <input class="input--price" type="number" step="0.01" min="1" name="base_price" value="<%= (p.base_price / 100).toFixed(2) %>" aria-label="السعر">
+                  <input class="input--price" type="number" step="0.01" min="0" name="sale_price" value="<%= p.sale_price ? (p.sale_price / 100).toFixed(2) : '' %>" placeholder="خصم" aria-label="سعر الخصم">
+                  <button class="btn btn--ghost btn--sm" type="submit">حفظ</button>
+                </form>
               </td>
               <td><span class="badge <%= p.stock === 0 ? 'badge--out' : (p.stock < 10 ? 'badge--warn' : 'badge--muted') %>"><%= p.stock %></span></td>
               <td><span class="status status--<%= p.status === 'active' ? 'ok' : 'muted' %>"><%= p.status === 'active' ? 'نشط' : (p.status === 'draft' ? 'مسودة' : 'مؤرشف') %></span></td>
-              <td><a class="link-btn" href="/admin/products/<%= p.id %>">تعديل</a></td>
+              <td>
+                <a class="link-btn" href="/admin/products/<%= p.id %>">تعديل</a>
+                <form method="post" action="/admin/products/<%= p.id %>/delete" data-confirm="متأكد إنك عايز تمسح المنتج ده؟">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <button class="link-btn link-btn--danger" type="submit">مسح</button>
+                </form>
+              </td>
             </tr>
           <% }); %>
           <% if (!result.rows.length) { %><tr><td colspan="7" class="muted">مفيش منتجات بالبحث ده.</td></tr><% } %>

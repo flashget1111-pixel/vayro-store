@@ -1,0 +1,81 @@
+<%- include('partials/head', { title: title }) %>
+<div class="admin-shell">
+  <%- include('partials/nav', { active: active }) %>
+  <main class="admin-main">
+    <%- include('../partials/flash') %>
+    <header class="admin-head"><h1>الموقع</h1><span class="muted">اسم البراند، بيانات التواصل، والتصنيفات</span></header>
+
+    <form method="post" action="/admin/site">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="panel panel--spaced">
+        <div class="panel__head">هوية المتجر</div>
+        <div class="form-row">
+          <label class="field">
+            <span class="field__label">اسم البراند</span>
+            <input type="text" name="brand_name" value="<%= values.brand_name %>" maxlength="40" placeholder="VAYRO">
+          </label>
+          <label class="field field--wide">
+            <span class="field__label">الجملة التعريفية</span>
+            <input type="text" name="brand_tagline" value="<%= values.brand_tagline %>" maxlength="120">
+          </label>
+        </div>
+        <label class="field field--wide">
+          <span class="field__label">شريط أعلى الصفحة (اتركه فاضي لإخفائه)</span>
+          <input type="text" name="announcement" value="<%= values.announcement %>" maxlength="160">
+        </label>
+      </div>
+
+      <div class="panel panel--spaced">
+        <div class="panel__head">بيانات التواصل</div>
+        <div class="form-row">
+          <label class="field"><span class="field__label">تليفون</span><input type="text" name="contact_phone" value="<%= values.contact_phone %>" maxlength="30"></label>
+          <label class="field"><span class="field__label">واتساب</span><input type="text" name="contact_whatsapp" value="<%= values.contact_whatsapp %>" maxlength="30"></label>
+          <label class="field"><span class="field__label">إيميل</span><input type="email" name="contact_email" value="<%= values.contact_email %>" maxlength="80"></label>
+        </div>
+        <label class="field field--wide"><span class="field__label">العنوان</span><input type="text" name="contact_address" value="<%= values.contact_address %>" maxlength="160"></label>
+        <div class="form-row">
+          <label class="field"><span class="field__label">إنستجرام</span><input type="text" name="social_instagram" value="<%= values.social_instagram %>" maxlength="120"></label>
+          <label class="field"><span class="field__label">فيسبوك</span><input type="text" name="social_facebook" value="<%= values.social_facebook %>" maxlength="120"></label>
+          <label class="field"><span class="field__label">تيك توك</span><input type="text" name="social_tiktok" value="<%= values.social_tiktok %>" maxlength="120"></label>
+        </div>
+      </div>
+
+      <button class="btn btn--primary" type="submit">حفظ بيانات المتجر</button>
+    </form>
+
+    <div class="panel panel--spaced">
+      <div class="panel__head">التصنيفات</div>
+      <table class="table">
+        <thead><tr><th>التصنيف</th><th>الرابط</th><th>منتجات</th><th>الحالة</th><th></th></tr></thead>
+        <tbody>
+          <% categories.forEach(function (c) { %>
+            <tr>
+              <td><%= c.name %></td>
+              <td class="muted mono"><%= c.slug %></td>
+              <td><%= c.product_count %></td>
+              <td><span class="status status--<%= c.is_active ? 'ok' : 'muted' %>"><%= c.is_active ? 'ظاهر' : 'مخفي' %></span></td>
+              <td>
+                <form class="inline-form" method="post" action="/admin/site/categories/<%= c.id %>/toggle">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <input type="hidden" name="is_active" value="<%= c.is_active ? '0' : '1' %>">
+                  <button class="link-btn" type="submit"><%= c.is_active ? 'إخفاء' : 'إظهار' %></button>
+                </form>
+                <form class="inline-form" method="post" action="/admin/site/categories/<%= c.id %>/delete" data-confirm="تمسح التصنيف <%= c.name %>؟">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <button class="link-btn link-btn--danger" type="submit">مسح</button>
+                </form>
+              </td>
+            </tr>
+          <% }); %>
+        </tbody>
+      </table>
+      <form class="form-row" method="post" action="/admin/site/categories">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <label class="field"><span class="field__label">تصنيف جديد</span><input type="text" name="name" required maxlength="60"></label>
+        <label class="field field--wide"><span class="field__label">وصف مختصر</span><input type="text" name="description" maxlength="160"></label>
+        <button class="btn btn--ghost" type="submit">إضافة تصنيف</button>
+      </form>
+    </div>
+  </main>
+</div>
+<%- include('partials/foot') %>

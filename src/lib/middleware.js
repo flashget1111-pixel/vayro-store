@@ -15,7 +15,14 @@ function context(req, res, next) {
   const flash = req.session.flash || [];
   req.session.flash = [];
 
-  res.locals.brand = config.brand;
+  let site = {};
+  try { site = require('../services/settings').all(); } catch { site = {}; }
+  res.locals.brand = {
+    name: site.brand_name || config.brand.name,
+    nameAr: config.brand.nameAr,
+    tagline: site.brand_tagline || config.brand.tagline,
+  };
+  res.locals.site = site;
   res.locals.previewBanner = config.previewBanner;
   res.locals.currency = config.currency;
   res.locals.fmt = helpers.formatMoney;
