@@ -27,7 +27,7 @@ const fakeNeon = http.createServer((req, res) => {
   req.on('end', () => {
     store.queries++;
     store.maxBytes = Math.max(store.maxBytes, Buffer.byteLength(body));
-    if (!/^Bearer test-pass$/.test(req.headers.authorization || '')) { res.writeHead(401); return res.end('bad auth'); }
+    if (!/test-pass/.test(req.headers['neon-connection-string'] || '')) { res.writeHead(401); return res.end('bad auth'); }
     let payload = {}; try { payload = JSON.parse(body); } catch { res.writeHead(400); return res.end('bad json'); }
     const q = String(payload.query || '');
     const send = (obj) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };

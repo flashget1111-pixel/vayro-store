@@ -47,7 +47,8 @@ async function neonQuery(query, params = []) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${t.password}`,
+      // Neon's HTTP endpoint authenticates from this header alone; an extra
+      // Authorization header makes it reject the request.
       'Neon-Connection-String': NEON_DATABASE_URL,
     },
     body: JSON.stringify({ query, params }),
