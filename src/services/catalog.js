@@ -150,11 +150,11 @@ async function facets() {
   return { categories, colors, sizes, price };
 }
 
-function categoryBySlug(slug) {
+async function categoryBySlug(slug) {
   return get('SELECT * FROM categories WHERE slug = ? AND is_active = 1', [slug]);
 }
 
-function allCategories() {
+async function allCategories() {
   return all('SELECT * FROM categories WHERE is_active = 1 ORDER BY sort_order');
 }
 

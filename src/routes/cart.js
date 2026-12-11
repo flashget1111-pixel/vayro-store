@@ -3,6 +3,7 @@ const express = require('express');
 const cartService = require('../services/cart');
 const { cartLimiter, couponLimiter } = require('../lib/rate-limit');
 const { AppError } = require('../lib/errors');
+const { ah } = require('../lib/async-handler');
 
 const router = express.Router();
 
@@ -10,8 +11,8 @@ function wantsJson(req) {
   return req.xhr || req.accepts(['html', 'json']) === 'json';
 }
 
-function respond(req, res, payload, redirectTo = '/cart') {
-  const cart = cartService.getCart(req.session.cartId);
+async function respond(req, res, payload, redirectTo = '/cart') {
+  const cart = await cartService.getCart(req.session.cartId);
   if (wantsJson(req)) {
     return res.json({
       ok: true,
@@ -36,63 +37,55 @@ function backTo(req) {
   } catch { return '/cart'; }
 }
 
-router.get('/cart', (req, res) => {
-  const cart = cartService.getCart(req.session.cartId);
+router.get('/cart', ah(async (req, res) => {
+  const cart = await cartService.getCart(req.session.cartId);
   res.render('cart', { title: `السلة | ${res.locals.brand.name}`, cart });
-});
+}));
 
-router.post('/cart/add', cartLimiter, (req, res, next) => {
-  try {
-    const variantId = Number(req.body.variant_id);
-    const quantity = req.body.quantity === undefined || req.body.quantity === '' ? 1 : Number(req.body.quantity);
-    if (!variantId) throw new AppError(400, 'اختار المقاس واللون الأول.');
-    const result = cartService.addItem(req.session.cartId, variantId, quantity);
-    respond(req, res, { message: 'اتضاف للسلة.', quantity: result.quantity, stock: result.stock }, backTo(req));
-  } catch (err) { next(err); }
-});
+router.post('/cart/add', cartLimiter, ah(async (req, res) => {
+  const variantId = Number(req.body.variant_id);
+  const quantity = req.body.quantity === undefined || req.body.quantity === '' ? 1 : Number(req.body.quantity);
+  if (!variantId) throw new AppError(400, 'اختار المقاس واللون الأول.');
+  const result = await cartService.addItem(req.session.cartId, variantId, quantity);
+  await respond(req, res, { message: 'اتضاف للسلة.', quantity: result.quantity, stock: result.stock }, backTo(req));
+}));
 
-router.post('/cart/update', cartLimiter, (req, res, next) => {
-  try {
-    const variantId = Number(req.body.variant_id);
-    if (!variantId) throw new AppError(400, 'حاجة ناقصة في الطلب.');
-    let quantity = Number(req.body.quantity);
-    if (req.body.step !== undefined) {
-      // The +/- buttons send a step relative to what the server holds, never an absolute number from the page.
-      const step = Number(req.body.step);
-      if (step !== 1 && step !== -1) throw new AppError(400, 'الكمية غير صحيحة.');
-      quantity = cartService.currentQuantity(req.session.cartId, variantId) + step;
-    }
-    const result = cartService.setQuantity(req.session.cartId, variantId, quantity);
-    respond(req, res, { quantity: result.quantity });
-  } catch (err) { next(err); }
-});
+router.post('/cart/update', cartLimiter, ah(async (req, res) => {
+  const variantId = Number(req.body.variant_id);
+  if (!variantId) throw new AppError(400, 'حاجة ناقصة في الطلب.');
+  let quantity = Number(req.body.quantity);
+  if (req.body.step !== undefined) {
+    // The +/- buttons send a step relative to what the server holds, never an absolute number from the page.
+    const step = Number(req.body.step);
+    if (step !== 1 && step !== -1) throw new AppError(400, 'الكمية غير صحيحة.');
+    quantity = (await cartService.currentQuantity(req.session.cartId, variantId)) + step;
+  }
+  const result = await cartService.setQuantity(req.session.cartId, variantId, quantity);
+  await respond(req, res, { quantity: result.quantity });
+}));
 
-router.post('/cart/remove', cartLimiter, (req, res, next) => {
-  try {
-    const variantId = Number(req.body.variant_id);
-    if (!variantId) throw new AppError(400, 'حاجة ناقصة في الطلب.');
-    cartService.removeItem(req.session.cartId, variantId);
-    respond(req, res, { removed: true, message: 'اتشال من السلة.' });
-  } catch (err) { next(err); }
-});
+router.post('/cart/remove', cartLimiter, ah(async (req, res) => {
+  const variantId = Number(req.body.variant_id);
+  if (!variantId) throw new AppError(400, 'حاجة ناقصة في الطلب.');
+  await cartService.removeItem(req.session.cartId, variantId);
+  await respond(req, res, { removed: true, message: 'اتشال من السلة.' });
+}));
 
-router.post('/cart/coupon', couponLimiter, (req, res, next) => {
-  try {
-    const result = cartService.applyCoupon(req.session.cartId, req.body.code);
-    if (!result.ok) {
-      if (wantsJson(req)) return res.status(400).json({ ok: false, error: result.error });
-      req.flash('error', result.error);
-      return res.redirect('/cart');
-    }
-    respond(req, res, { message: `الكود اتطبق: خصم ${(result.discount / 100).toFixed(0)} ج.م` });
-  } catch (err) { next(err); }
-});
+router.post('/cart/coupon', couponLimiter, ah(async (req, res) => {
+  const result = await cartService.applyCoupon(req.session.cartId, req.body.code);
+  if (!result.ok) {
+    if (wantsJson(req)) return res.status(400).json({ ok: false, error: result.error });
+    req.flash('error', result.error);
+    return res.redirect('/cart');
+  }
+  await respond(req, res, { message: `الكود اتطبق: خصم ${(result.discount / 100).toFixed(0)} ج.م` });
+}));
 
-router.post('/cart/coupon/remove', (req, res) => {
-  cartService.removeCoupon(req.session.cartId);
+router.post('/cart/coupon/remove', ah(async (req, res) => {
+  await cartService.removeCoupon(req.session.cartId);
   if (wantsJson(req)) return res.json({ ok: true });
   req.flash('success', 'الكود اتشال.');
   res.redirect('/cart');
-});
+}));
 
 module.exports = router;

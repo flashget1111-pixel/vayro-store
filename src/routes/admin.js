@@ -1,7 +1,7 @@
 'use strict';
 const express = require('express');
 const config = require('../config');
-const { db } = require('../db');
+const { all, get: dbGet, run } = require('../db');
 const auth = require('../services/auth');
 const stats = require('../services/stats');
 const orders = require('../services/orders');
@@ -16,9 +16,12 @@ const totp = require('../lib/totp');
 const twofa = require('../services/twofa');
 const { loginLimiter, twofaLimiter, adminWriteLimiter } = require('../lib/rate-limit');
 const { AppError } = require('../lib/errors');
-const { toPiasters, formatMoney } = require('../lib/money');
+const { toPiasters } = require('../lib/money');
+const { ah } = require('../lib/async-handler');
 
 const router = express.Router();
+
+const isUnique = (err) => err && (err.code === '23505' || /UNIQUE|duplicate key/i.test(String(err.message)));
 
 /* ---------------------------------------------------------------- auth */
 
@@ -36,8 +39,8 @@ function pending(req, mode) {
   return p;
 }
 
-function completeLogin(req, res, next, adminId, returnTo, extra = {}) {
-  const row = db.prepare('SELECT id, name, email, role FROM admins WHERE id = ?').get(adminId);
+async function completeLogin(req, res, next, adminId, returnTo, extra = {}) {
+  const row = await dbGet('SELECT id, name, email, role FROM admins WHERE id = ?', [adminId]);
   req.session.regenerate((err) => {
     if (err) return next(err);
     req.session.admin = { id: row.id, name: row.name, email: row.email, role: row.role };
@@ -49,87 +52,82 @@ function completeLogin(req, res, next, adminId, returnTo, extra = {}) {
   });
 }
 
-router.post('/login', loginLimiter, (req, res, next) => {
-  try {
-    const result = auth.authenticate(req.body.email, req.body.password, { ip: req.ip });
-    if (!result.ok) {
-      return res.status(401).render('admin/login', {
-        title: 'دخول الإدارة', error: result.error, email: String(req.body.email || ''),
-      });
-    }
-    const returnTo = req.session.returnTo || '/admin';
-    const enrolled = twofa.isEnrolled(result.admin.id);
-    req.session.regenerate((err) => {
-      if (err) return next(err);
-      // Password alone gives no admin session: only a pending step that the 2FA routes can read.
-      req.session.pending2fa = {
-        adminId: result.admin.id, mode: enrolled ? 'verify' : 'enroll', attempts: 0, returnTo,
-        exp: Date.now() + PENDING_MINUTES * 60 * 1000,
-      };
-      res.redirect(enrolled ? '/admin/2fa' : '/admin/2fa/setup');
+router.post('/login', loginLimiter, ah(async (req, res) => {
+  const result = await auth.authenticate(req.body.email, req.body.password, { ip: req.ip });
+  if (!result.ok) {
+    return res.status(401).render('admin/login', {
+      title: 'دخول الإدارة', error: result.error, email: String(req.body.email || ''),
     });
-  } catch (err) { next(err); }
-});
+  }
+  const returnTo = req.session.returnTo || '/admin';
+  const enrolled = await twofa.isEnrolled(result.admin.id);
+  await new Promise((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
+  // Password alone gives no admin session: only a pending step that the 2FA routes can read.
+  req.session.pending2fa = {
+    adminId: result.admin.id, mode: enrolled ? 'verify' : 'enroll', attempts: 0, returnTo,
+    exp: Date.now() + PENDING_MINUTES * 60 * 1000,
+  };
+  res.redirect(enrolled ? '/admin/2fa' : '/admin/2fa/setup');
+}));
 
 router.get('/2fa', (req, res) => {
   if (!pending(req, 'verify')) return res.redirect('/admin/login');
   res.render('admin/2fa', { title: 'التحقق بخطوتين', error: null });
 });
 
-router.post('/2fa', twofaLimiter, (req, res, next) => {
+router.post('/2fa', twofaLimiter, ah(async (req, res, next) => {
   const p = pending(req, 'verify');
   if (!p) return res.redirect('/admin/login');
-  try {
-    const result = twofa.verifyLogin(p.adminId, req.body.code, { ip: req.ip });
-    if (result.ok) return completeLogin(req, res, next, p.adminId, p.returnTo, { recoveryLeft: result.method === 'recovery' ? result.recoveryLeft : null });
-    p.attempts += 1;
-    if (result.locked || p.attempts >= MAX_PENDING_ATTEMPTS) {
-      req.session.pending2fa = null;
-      req.flash('error', result.locked ? 'الحساب مقفول مؤقتاً بسبب محاولات كتير. جرب بعد ربع ساعة.' : 'محاولات كتير. ابدأ من تسجيل الدخول تاني.');
-      return res.redirect('/admin/login');
-    }
-    res.status(401).render('admin/2fa', { title: 'التحقق بخطوتين', error: 'الكود غلط أو استُخدم قبل كده.' });
-  } catch (err) { next(err); }
-});
+  const result = await twofa.verifyLogin(p.adminId, req.body.code, { ip: req.ip });
+  if (result.ok) {
+    return completeLogin(req, res, next, p.adminId, p.returnTo,
+      { recoveryLeft: result.method === 'recovery' ? result.recoveryLeft : null });
+  }
+  p.attempts += 1;
+  if (result.locked || p.attempts >= MAX_PENDING_ATTEMPTS) {
+    req.session.pending2fa = null;
+    req.flash('error', result.locked ? 'الحساب مقفول مؤقتاً بسبب محاولات كتير. جرب بعد ربع ساعة.' : 'محاولات كتير. ابدأ من تسجيل الدخول تاني.');
+    return res.redirect('/admin/login');
+  }
+  res.status(401).render('admin/2fa', { title: 'التحقق بخطوتين', error: 'الكود غلط أو استُخدم قبل كده.' });
+}));
 
-router.get('/2fa/setup', async (req, res, next) => {
+router.get('/2fa/setup', ah(async (req, res) => {
   const p = pending(req, 'enroll');
   if (!p) return res.redirect('/admin/login');
-  try {
-    if (!p.secret) p.secret = totp.generateSecret();
-    const admin = db.prepare('SELECT email FROM admins WHERE id = ?').get(p.adminId);
-    res.render('admin/2fa-setup', { title: 'تفعيل التحقق بخطوتين', error: null, view: await twofa.enrollmentView(admin, p.secret) });
-  } catch (err) { next(err); }
-});
+  if (!p.secret) p.secret = totp.generateSecret();
+  const admin = await dbGet('SELECT email FROM admins WHERE id = ?', [p.adminId]);
+  res.render('admin/2fa-setup', {
+    title: 'تفعيل التحقق بخطوتين', error: null, view: await twofa.enrollmentView(admin, p.secret),
+  });
+}));
 
-router.post('/2fa/setup', twofaLimiter, async (req, res, next) => {
+router.post('/2fa/setup', twofaLimiter, ah(async (req, res, next) => {
   const p = pending(req, 'enroll');
   if (!p || !p.secret) return res.redirect('/admin/login');
-  try {
-    if (twofa.isLocked(p.adminId)) {
+  if (await twofa.isLocked(p.adminId)) {
+    req.session.pending2fa = null;
+    req.flash('error', 'الحساب مقفول مؤقتاً. جرب بعد ربع ساعة.');
+    return res.redirect('/admin/login');
+  }
+  const result = await twofa.confirmEnrollment(p.adminId, p.secret, req.body.code, { ip: req.ip });
+  if (!result.ok) {
+    p.attempts += 1;
+    if (p.attempts >= MAX_PENDING_ATTEMPTS) {
       req.session.pending2fa = null;
-      req.flash('error', 'الحساب مقفول مؤقتاً. جرب بعد ربع ساعة.');
+      req.flash('error', 'محاولات كتير. ابدأ من تسجيل الدخول تاني.');
       return res.redirect('/admin/login');
     }
-    const result = twofa.confirmEnrollment(p.adminId, p.secret, req.body.code, { ip: req.ip });
-    if (!result.ok) {
-      p.attempts += 1;
-      if (p.attempts >= MAX_PENDING_ATTEMPTS) {
-        req.session.pending2fa = null;
-        req.flash('error', 'محاولات كتير. ابدأ من تسجيل الدخول تاني.');
-        return res.redirect('/admin/login');
-      }
-      const admin = db.prepare('SELECT email FROM admins WHERE id = ?').get(p.adminId);
-      return res.status(401).render('admin/2fa-setup', {
-        title: 'تفعيل التحقق بخطوتين', error: 'الكود غلط. اتأكد من ساعة الموبايل وجرب الكود الحالي.',
-        view: await twofa.enrollmentView(admin, p.secret),
-      });
-    }
-    completeLogin(req, res, next, p.adminId, p.returnTo, {
-      render: (r) => r.render('admin/recovery-codes', { title: 'أكواد الاسترداد', codes: result.codes, first: true }),
+    const admin = await dbGet('SELECT email FROM admins WHERE id = ?', [p.adminId]);
+    return res.status(401).render('admin/2fa-setup', {
+      title: 'تفعيل التحقق بخطوتين', error: 'الكود غلط. اتأكد من ساعة الموبايل وجرب الكود الحالي.',
+      view: await twofa.enrollmentView(admin, p.secret),
     });
-  } catch (err) { next(err); }
-});
+  }
+  await completeLogin(req, res, next, p.adminId, p.returnTo, {
+    render: (r) => r.render('admin/recovery-codes', { title: 'أكواد الاسترداد', codes: result.codes, first: true }),
+  });
+}));
 
 router.post('/logout', (req, res) => {
   req.session.destroy(() => res.redirect('/admin/login'));
@@ -142,38 +140,38 @@ router.use('/', require('./admin-products'));
 
 /* ------------------------------------------------------------ security */
 
-router.get('/security', (req, res) => {
+router.get('/security', ah(async (req, res) => {
   res.render('admin/security', {
-    title: 'الأمان', active: 'security', recoveryLeft: twofa.recoveryLeft(req.session.admin.id), codes: null, error: null,
+    title: 'الأمان', active: 'security', recoveryLeft: await twofa.recoveryLeft(req.session.admin.id),
+    codes: null, error: null,
   });
-});
+}));
 
-router.post('/security/recovery-codes', twofaLimiter, (req, res) => {
-  const result = twofa.regenerateRecoveryCodes(req.session.admin.id, req.body.code, { ip: req.ip });
+router.post('/security/recovery-codes', twofaLimiter, ah(async (req, res) => {
+  const result = await twofa.regenerateRecoveryCodes(req.session.admin.id, req.body.code, { ip: req.ip });
   if (!result.ok) {
     return res.status(401).render('admin/security', {
-      title: 'الأمان', active: 'security', recoveryLeft: twofa.recoveryLeft(req.session.admin.id), codes: null,
+      title: 'الأمان', active: 'security', recoveryLeft: await twofa.recoveryLeft(req.session.admin.id), codes: null,
       error: result.locked ? 'الحساب مقفول مؤقتاً. جرب بعد ربع ساعة.' : 'الكود غلط أو استُخدم قبل كده.',
     });
   }
   res.render('admin/recovery-codes', { title: 'أكواد الاسترداد', codes: result.codes, first: false });
-});
+}));
 
 /* ----------------------------------------------------------- dashboard */
 
-router.get('/', (req, res) => {
+router.get('/', ah(async (req, res) => {
+  const [data, monthly, lowStock, recentAudit] = await Promise.all([
+    stats.dashboard(), stats.monthly(), inventory.lowStock({ limit: 6 }), audit.recent(8),
+  ]);
   res.render('admin/dashboard', {
-    title: 'لوحة التحكم', active: 'dashboard',
-    data: stats.dashboard(),
-    monthly: stats.monthly(),
-    lowStock: inventory.lowStock({ limit: 6 }),
-    audit: audit.recent(8),
+    title: 'لوحة التحكم', active: 'dashboard', data, monthly, lowStock, audit: recentAudit,
   });
-});
+}));
 
 /* -------------------------------------------------------------- orders */
 
-router.get('/orders', (req, res) => {
+router.get('/orders', ah(async (req, res) => {
   const filters = {
     q: String(req.query.q || '').trim(),
     status: String(req.query.status || ''),
@@ -181,55 +179,56 @@ router.get('/orders', (req, res) => {
     from: String(req.query.from || ''),
     to: String(req.query.to || ''),
   };
-  const result = orders.list({ ...filters, page: Number(req.query.page) || 1 });
+  const result = await orders.list({ ...filters, page: Number(req.query.page) || 1 });
   res.render('admin/orders', {
     title: 'الطلبات', active: 'orders', result, filters,
     q: filters.q, status: filters.status, payment: filters.payment, from: filters.from, to: filters.to,
   });
-});
+}));
 
-router.post('/orders/bulk', adminWriteLimiter, (req, res, next) => {
+router.post('/orders/bulk', adminWriteLimiter, ah(async (req, res) => {
+  const raw = req.body.ids;
+  const ids = (Array.isArray(raw) ? raw : String(raw || '').split(','))
+    .map((value) => Number(String(value).trim()))
+    .filter((value) => Number.isInteger(value) && value > 0);
   try {
-    const raw = req.body.ids;
-    const ids = (Array.isArray(raw) ? raw : String(raw || '').split(','))
-      .map((value) => Number(String(value).trim()))
-      .filter((value) => Number.isInteger(value) && value > 0);
-    const result = orders.bulkStatus(ids, String(req.body.status || ''), {
+    const result = await orders.bulkStatus(ids, String(req.body.status || ''), {
       adminId: req.session.admin.id, ip: req.ip, note: 'تغيير جماعي',
     });
     req.flash('success', `اتغير ${result.changed} طلب${result.skipped ? `، ${result.skipped} زي ما هو` : ''}${result.failed ? `، ${result.failed} فشل` : ''}.`);
     res.redirect('/admin/orders');
   } catch (err) {
     if (err instanceof AppError) { req.flash('error', err.message); return res.redirect('/admin/orders'); }
-    next(err);
+    throw err;
   }
-});
+}));
 
-router.get('/orders/:id', (req, res, next) => {
-  const order = orders.get(Number(req.params.id));
+router.get('/orders/:id', ah(async (req, res, next) => {
+  const order = await orders.get(Number(req.params.id));
   if (!order) return next();
   res.render('admin/order', { title: `طلب ${order.order_number}`, active: 'orders', order });
-});
+}));
 
-router.get('/orders/:id/proof', (req, res, next) => {
-  const proof = db.prepare('SELECT transfer_proof FROM orders WHERE id = ?').get(Number(req.params.id))?.transfer_proof;
+router.get('/orders/:id/proof', ah(async (req, res, next) => {
+  const row = await dbGet('SELECT transfer_proof FROM orders WHERE id = ?', [Number(req.params.id)]);
+  const proof = row ? row.transfer_proof : null;
   if (!proof || !/^\d+-[a-f0-9]{16}\.(jpg|png|webp|avif)$/.test(proof)) return next();
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.sendFile(proof, { root: config.privateProofsDir, cacheControl: false }, (err) => {
     if (err) next(err.status === 404 ? undefined : err);
   });
-});
+}));
 
-router.get('/orders/:id/invoice', (req, res, next) => {
-  const order = orders.get(Number(req.params.id));
+router.get('/orders/:id/invoice', ah(async (req, res, next) => {
+  const order = await orders.get(Number(req.params.id));
   if (!order) return next();
   res.render('admin/invoice', { layout: false, order, title: `فاتورة ${order.order_number}` });
-});
+}));
 
-router.post('/orders/:id/status', adminWriteLimiter, (req, res, next) => {
+router.post('/orders/:id/status', adminWriteLimiter, ah(async (req, res) => {
   try {
-    const result = orders.updateStatus(Number(req.params.id), String(req.body.status), {
+    const result = await orders.updateStatus(Number(req.params.id), String(req.body.status), {
       adminId: req.session.admin.id, ip: req.ip, note: String(req.body.note || '').trim(),
     });
     req.flash('success', result.changed ? 'حالة الطلب اتغيرت.' : 'الحالة زي ما هي.');
@@ -239,22 +238,20 @@ router.post('/orders/:id/status', adminWriteLimiter, (req, res, next) => {
       req.flash('error', err.message);
       return res.redirect(`/admin/orders/${req.params.id}`);
     }
-    next(err);
+    throw err;
   }
-});
+}));
 
-router.post('/orders/:id/tracking', adminWriteLimiter, (req, res, next) => {
-  try {
-    orders.setTracking(Number(req.params.id), req.body.tracking_number,
-      { adminId: req.session.admin.id, ip: req.ip });
-    req.flash('success', 'رقم التتبع اتحفظ.');
-    res.redirect(`/admin/orders/${req.params.id}`);
-  } catch (err) { next(err); }
-});
+router.post('/orders/:id/tracking', adminWriteLimiter, ah(async (req, res) => {
+  await orders.setTracking(Number(req.params.id), req.body.tracking_number,
+    { adminId: req.session.admin.id, ip: req.ip });
+  req.flash('success', 'رقم التتبع اتحفظ.');
+  res.redirect(`/admin/orders/${req.params.id}`);
+}));
 
-router.post('/orders/:id/notes', adminWriteLimiter, (req, res, next) => {
+router.post('/orders/:id/notes', adminWriteLimiter, ah(async (req, res) => {
   try {
-    orders.addNote(Number(req.params.id), req.body.body,
+    await orders.addNote(Number(req.params.id), req.body.body,
       { adminId: req.session.admin.id, ip: req.ip });
     req.flash('success', 'الملاحظة اتضافت.');
     res.redirect(`/admin/orders/${req.params.id}`);
@@ -263,91 +260,91 @@ router.post('/orders/:id/notes', adminWriteLimiter, (req, res, next) => {
       req.flash('error', err.message);
       return res.redirect(`/admin/orders/${req.params.id}`);
     }
-    next(err);
+    throw err;
   }
-});
+}));
 
 /* ----------------------------------------------------------- customers */
 
-router.get('/customers', (req, res) => {
+router.get('/customers', ah(async (req, res) => {
   const q = String(req.query.q || '').trim();
-  const rows = db.prepare(`SELECT c.id, c.name, c.phone, c.email, c.created_at, c.is_blocked,
+  const rows = await all(`SELECT c.id, c.name, c.phone, c.email, c.created_at, c.is_blocked,
       COUNT(o.id) AS order_count,
       COALESCE(SUM(CASE WHEN o.status NOT IN ('cancelled','rejected') THEN o.grand_total END), 0) AS spent
     FROM customers c LEFT JOIN orders o ON o.customer_id = c.id
-    WHERE (? = '' OR c.name LIKE ? OR c.phone LIKE ?)
-    GROUP BY c.id ORDER BY spent DESC, c.id DESC LIMIT 100`)
-    .all(q, `%${q}%`, `%${q}%`);
+    WHERE (? = '' OR c.name ILIKE ? OR c.phone ILIKE ?)
+    GROUP BY c.id, c.name, c.phone, c.email, c.created_at, c.is_blocked
+    ORDER BY spent DESC, c.id DESC LIMIT 100`, [q, `%${q}%`, `%${q}%`]);
   res.render('admin/customers', { title: 'العملاء', active: 'customers', rows, q });
-});
+}));
 
 /* ------------------------------------------------------------- coupons */
 
-router.get('/coupons', (req, res) => {
-  const rows = db.prepare('SELECT * FROM coupons ORDER BY id DESC').all();
+router.get('/coupons', ah(async (req, res) => {
+  const rows = await all('SELECT * FROM coupons ORDER BY id DESC');
   res.render('admin/coupons', { title: 'الكوبونات', active: 'coupons', rows, errors: {}, values: {} });
-});
+}));
 
-router.post('/coupons', adminWriteLimiter, (req, res, next) => {
+router.post('/coupons', adminWriteLimiter, ah(async (req, res) => {
+  const code = String(req.body.code || '').trim().toUpperCase();
+  const type = req.body.type === 'fixed' ? 'fixed' : 'percent';
+  const rawValue = String(req.body.value || '');
+  const value = type === 'percent' ? Number(rawValue) : toPiasters(rawValue);
+  const minSubtotal = toPiasters(req.body.min_subtotal) || 0;
+  const maxUses = req.body.max_uses ? Number(req.body.max_uses) : null;
+  const endsAt = req.body.ends_at ? new Date(req.body.ends_at).toISOString() : null;
+  const errors = {};
+  if (!/^[A-Z0-9_-]{3,30}$/.test(code)) errors.code = 'الكود بحروف إنجليزي كبيرة وأرقام (٣ حروف على الأقل).';
+  if (!value || value <= 0) errors.value = 'قيمة الخصم غير صحيحة.';
+  if (type === 'percent' && value > 90) errors.value = 'نسبة الخصم كبيرة أوي (٩٠٪ كحد أقصى).';
+  if (Object.keys(errors).length) {
+    return res.status(400).render('admin/coupons', {
+      title: 'الكوبونات', active: 'coupons',
+      rows: await all('SELECT * FROM coupons ORDER BY id DESC'), errors, values: req.body,
+    });
+  }
   try {
-    const code = String(req.body.code || '').trim().toUpperCase();
-    const type = req.body.type === 'fixed' ? 'fixed' : 'percent';
-    const rawValue = String(req.body.value || '');
-    const value = type === 'percent' ? Number(rawValue) : toPiasters(rawValue);
-    const minSubtotal = toPiasters(req.body.min_subtotal) || 0;
-    const maxUses = req.body.max_uses ? Number(req.body.max_uses) : null;
-    const endsAt = req.body.ends_at ? new Date(req.body.ends_at).toISOString() : null;
-    const errors = {};
-    if (!/^[A-Z0-9_-]{3,30}$/.test(code)) errors.code = 'الكود بحروف إنجليزي كبيرة وأرقام (٣ حروف على الأقل).';
-    if (!value || value <= 0) errors.value = 'قيمة الخصم غير صحيحة.';
-    if (type === 'percent' && value > 90) errors.value = 'نسبة الخصم كبيرة أوي (٩٠٪ كحد أقصى).';
-    if (Object.keys(errors).length) {
-      return res.status(400).render('admin/coupons', {
-        title: 'الكوبونات', active: 'coupons',
-        rows: db.prepare('SELECT * FROM coupons ORDER BY id DESC').all(), errors, values: req.body,
-      });
-    }
-    db.prepare(`INSERT INTO coupons (code, type, value, min_subtotal, max_uses, ends_at)
-      VALUES (?, ?, ?, ?, ?, ?)`).run(code, type, value, minSubtotal, maxUses, endsAt);
-    audit.log({ actorType: 'admin', actorId: req.session.admin.id, action: 'coupon.create',
-      entity: 'coupon', entityId: code, meta: { type, value }, ip: req.ip });
-    req.flash('success', 'الكوبون اتضاف.');
-    res.redirect('/admin/coupons');
+    await run(`INSERT INTO coupons (code, type, value, min_subtotal, max_uses, ends_at)
+      VALUES (?, ?, ?, ?, ?, ?)`, [code, type, value, minSubtotal, maxUses, endsAt]);
   } catch (err) {
-    if (String(err.message).includes('UNIQUE')) {
+    if (isUnique(err)) {
       req.flash('error', 'الكود ده موجود قبل كده.');
       return res.redirect('/admin/coupons');
     }
-    next(err);
+    throw err;
   }
-});
+  await audit.log({ actorType: 'admin', actorId: req.session.admin.id, action: 'coupon.create',
+    entity: 'coupon', entityId: code, meta: { type, value }, ip: req.ip });
+  req.flash('success', 'الكوبون اتضاف.');
+  res.redirect('/admin/coupons');
+}));
 
-router.post('/coupons/:id/toggle', adminWriteLimiter, (req, res) => {
-  const coupon = db.prepare('SELECT * FROM coupons WHERE id = ?').get(Number(req.params.id));
+router.post('/coupons/:id/toggle', adminWriteLimiter, ah(async (req, res) => {
+  const coupon = await dbGet('SELECT * FROM coupons WHERE id = ?', [Number(req.params.id)]);
   if (coupon) {
-    db.prepare('UPDATE coupons SET is_active = ? WHERE id = ?').run(coupon.is_active ? 0 : 1, coupon.id);
-    audit.log({ actorType: 'admin', actorId: req.session.admin.id, action: 'coupon.toggle',
+    await run('UPDATE coupons SET is_active = ? WHERE id = ?', [coupon.is_active ? 0 : 1, coupon.id]);
+    await audit.log({ actorType: 'admin', actorId: req.session.admin.id, action: 'coupon.toggle',
       entity: 'coupon', entityId: coupon.id, meta: { active: !coupon.is_active }, ip: req.ip });
   }
   res.redirect('/admin/coupons');
-});
+}));
 
 /* ----------------------------------------------------------- inventory */
 
-router.get('/inventory', (req, res) => {
-  res.render('admin/inventory', {
-    title: 'المخزون', active: 'inventory',
-    lowStock: inventory.lowStock({ limit: 60 }),
-    totals: db.prepare(`SELECT COUNT(*) AS variants,
+router.get('/inventory', ah(async (req, res) => {
+  const [lowStock, totals] = await Promise.all([
+    inventory.lowStock({ limit: 60 }),
+    dbGet(`SELECT COUNT(*) AS variants,
         COALESCE(SUM(stock), 0) AS units,
         COALESCE(SUM(CASE WHEN stock = 0 THEN 1 ELSE 0 END), 0) AS out_of_stock
-      FROM product_variants WHERE is_active = 1`).get(),
-  });
-});
+      FROM product_variants WHERE is_active = 1`),
+  ]);
+  res.render('admin/inventory', { title: 'المخزون', active: 'inventory', lowStock, totals });
+}));
 
-router.post('/inventory/:variantId', adminWriteLimiter, (req, res, next) => {
+router.post('/inventory/:variantId', adminWriteLimiter, ah(async (req, res) => {
   try {
-    inventory.setStock(Number(req.params.variantId), Number(req.body.stock),
+    await inventory.setStock(Number(req.params.variantId), Number(req.body.stock),
       { adminId: req.session.admin.id, ip: req.ip, note: String(req.body.note || '').trim() });
     req.flash('success', 'المخزون اتحدّث.');
     res.redirect('/admin/inventory');
@@ -356,145 +353,139 @@ router.post('/inventory/:variantId', adminWriteLimiter, (req, res, next) => {
       req.flash('error', err.message);
       return res.redirect('/admin/inventory');
     }
-    next(err);
+    throw err;
   }
-});
+}));
 
 /* ------------------------------------------------------------- settings */
 
-router.get('/settings', (req, res) => {
-  const values = settingsService.get();
+router.get('/settings', ah(async (req, res) => {
+  const values = await settingsService.get();
   res.render('admin/settings', {
     title: 'إعدادات الدفع', active: 'settings', values,
     availability: settingsService.availability(values),
     labels: settingsService.LABELS, errors: {},
   });
-});
+}));
 
-router.post('/settings', adminWriteLimiter, (req, res, next) => {
-  try {
-    const errors = {};
-    const address = String(req.body.instapay_address || '').trim();
-    if (address && !/^[\w.\-+]+@[\w.\-]+$/.test(address) && !/^\d{8,}$/.test(address)) {
-      errors.instapay_address = 'اكتب عنوان إنستاباي صحيح (إيميل أو رقم موبايل).';
-    }
-    const walletNumber = String(req.body.wallet_number || '').trim();
-    if (walletNumber && !/^\d{8,15}$/.test(walletNumber.replace(/\s|-/g, ''))) {
-      errors.wallet_number = 'رقم المحفظة لازم يكون أرقام بس.';
-    }
-    if (Object.keys(errors).length) {
-      const values = settingsService.get();
-      return res.status(400).render('admin/settings', {
-        title: 'إعدادات الدفع', active: 'settings', values,
-        availability: settingsService.availability(values),
-        labels: settingsService.LABELS, errors,
-      });
-    }
-    const result = settingsService.update(req.body, { adminId: req.session.admin.id, ip: req.ip });
-    req.flash('success', result.changed ? 'الإعدادات اتحفظت.' : 'مفيش تغيير.');
-    res.redirect('/admin/settings');
-  } catch (err) { next(err); }
-});
+router.post('/settings', adminWriteLimiter, ah(async (req, res) => {
+  const errors = {};
+  const address = String(req.body.instapay_address || '').trim();
+  if (address && !/^[\w.\-+]+@[\w.\-]+$/.test(address) && !/^\d{8,}$/.test(address)) {
+    errors.instapay_address = 'اكتب عنوان إنستاباي صحيح (إيميل أو رقم موبايل).';
+  }
+  const walletNumber = String(req.body.wallet_number || '').trim();
+  if (walletNumber && !/^\d{8,15}$/.test(walletNumber.replace(/\s|-/g, ''))) {
+    errors.wallet_number = 'رقم المحفظة لازم يكون أرقام بس.';
+  }
+  if (Object.keys(errors).length) {
+    const values = await settingsService.get();
+    return res.status(400).render('admin/settings', {
+      title: 'إعدادات الدفع', active: 'settings', values,
+      availability: settingsService.availability(values),
+      labels: settingsService.LABELS, errors,
+    });
+  }
+  const result = await settingsService.update(req.body, { adminId: req.session.admin.id, ip: req.ip });
+  req.flash('success', result.changed ? 'الإعدادات اتحفظت.' : 'مفيش تغيير.');
+  res.redirect('/admin/settings');
+}));
 
 /* ------------------------------------------------------------- shipping */
 
-router.get('/shipping', (req, res) => {
+router.get('/shipping', ah(async (req, res) => {
   res.render('admin/shipping', {
-    title: 'الشحن', active: 'shipping', zones: shipping.zones(), errors: {},
+    title: 'الشحن', active: 'shipping', zones: await shipping.zones(), errors: {},
   });
-});
+}));
 
-router.post('/shipping', adminWriteLimiter, (req, res, next) => {
+router.post('/shipping', adminWriteLimiter, ah(async (req, res) => {
+  const rows = String(req.body.zone_ids || '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean)
+    .map((id) => ({
+      id,
+      cost: req.body[`zone-${id}-cost`],
+      free_over: req.body[`zone-${id}-free_over`],
+      eta_min_days: req.body[`zone-${id}-eta_min_days`],
+      eta_max_days: req.body[`zone-${id}-eta_max_days`],
+    }));
   try {
-    const rows = String(req.body.zone_ids || '')
-      .split(',')
-      .map((id) => id.trim())
-      .filter(Boolean)
-      .map((id) => ({
-        id,
-        cost: req.body[`zone-${id}-cost`],
-        free_over: req.body[`zone-${id}-free_over`],
-        eta_min_days: req.body[`zone-${id}-eta_min_days`],
-        eta_max_days: req.body[`zone-${id}-eta_max_days`],
-      }));
-    const result = shipping.saveAll(rows, { adminId: req.session.admin.id, ip: req.ip });
+    const result = await shipping.saveAll(rows, { adminId: req.session.admin.id, ip: req.ip });
     req.flash('success', result.changed ? 'أسعار الشحن اتحفظت.' : 'مفيش تغيير.');
     res.redirect('/admin/shipping');
   } catch (err) {
     if (err instanceof AppError) { req.flash('error', err.message); return res.redirect('/admin/shipping'); }
-    next(err);
+    throw err;
   }
-});
+}));
 
-router.post('/shipping/add', adminWriteLimiter, (req, res, next) => {
+router.post('/shipping/add', adminWriteLimiter, ah(async (req, res) => {
   try {
-    shipping.addZone(req.body, { adminId: req.session.admin.id, ip: req.ip });
+    await shipping.addZone(req.body, { adminId: req.session.admin.id, ip: req.ip });
     req.flash('success', 'المحافظة اتضافت.');
   } catch (err) {
-    if (!(err instanceof AppError)) return next(err);
+    if (!(err instanceof AppError)) throw err;
     req.flash('error', err.message);
   }
   res.redirect('/admin/shipping');
-});
+}));
 
-router.post('/shipping/:id/delete', adminWriteLimiter, (req, res, next) => {
+router.post('/shipping/:id/delete', adminWriteLimiter, ah(async (req, res) => {
   try {
-    shipping.removeZone(Number(req.params.id), { adminId: req.session.admin.id, ip: req.ip });
+    await shipping.removeZone(Number(req.params.id), { adminId: req.session.admin.id, ip: req.ip });
     req.flash('success', 'المحافظة اتمسحت.');
   } catch (err) {
-    if (!(err instanceof AppError)) return next(err);
+    if (!(err instanceof AppError)) throw err;
     req.flash('error', err.message);
   }
   res.redirect('/admin/shipping');
-});
+}));
 
 /* ----------------------------------------------------------- site setup */
 
-router.get('/site', (req, res) => {
+router.get('/site', ah(async (req, res) => {
+  const [values, cats] = await Promise.all([settingsService.all(), categories.all()]);
   res.render('admin/site', {
-    title: 'الموقع', active: 'site', values: settingsService.all(),
-    categories: categories.all(), errors: {},
+    title: 'الموقع', active: 'site', values, categories: cats, errors: {},
   });
-});
+}));
 
-router.post('/site', adminWriteLimiter, (req, res, next) => {
-  try {
-    const result = settingsService.updateSite(req.body, { adminId: req.session.admin.id, ip: req.ip });
-    req.flash('success', result.changed ? 'بيانات المتجر اتحفظت.' : 'مفيش تغيير.');
-    res.redirect('/admin/site');
-  } catch (err) { next(err); }
-});
+router.post('/site', adminWriteLimiter, ah(async (req, res) => {
+  const result = await settingsService.updateSite(req.body, { adminId: req.session.admin.id, ip: req.ip });
+  req.flash('success', result.changed ? 'بيانات المتجر اتحفظت.' : 'مفيش تغيير.');
+  res.redirect('/admin/site');
+}));
 
-router.post('/site/categories', adminWriteLimiter, (req, res, next) => {
+router.post('/site/categories', adminWriteLimiter, ah(async (req, res) => {
   try {
-    categories.create(req.body, { adminId: req.session.admin.id, ip: req.ip });
+    await categories.create(req.body, { adminId: req.session.admin.id, ip: req.ip });
     req.flash('success', 'التصنيف اتضاف.');
   } catch (err) {
-    if (!(err instanceof AppError)) return next(err);
+    if (!(err instanceof AppError)) throw err;
     req.flash('error', err.message);
   }
   res.redirect('/admin/site');
-});
+}));
 
-router.post('/site/categories/:id/toggle', adminWriteLimiter, (req, res, next) => {
-  try {
-    categories.setActive(Number(req.params.id), req.body.is_active === '1',
-      { adminId: req.session.admin.id, ip: req.ip });
-    req.flash('success', 'حالة التصنيف اتغيرت.');
-  } catch (err) { return next(err); }
+router.post('/site/categories/:id/toggle', adminWriteLimiter, ah(async (req, res) => {
+  await categories.setActive(Number(req.params.id), req.body.is_active === '1',
+    { adminId: req.session.admin.id, ip: req.ip });
+  req.flash('success', 'حالة التصنيف اتغيرت.');
   res.redirect('/admin/site');
-});
+}));
 
-router.post('/site/categories/:id/delete', adminWriteLimiter, (req, res, next) => {
+router.post('/site/categories/:id/delete', adminWriteLimiter, ah(async (req, res) => {
   try {
-    categories.remove(Number(req.params.id), { adminId: req.session.admin.id, ip: req.ip });
+    await categories.remove(Number(req.params.id), { adminId: req.session.admin.id, ip: req.ip });
     req.flash('success', 'التصنيف اتمسح.');
   } catch (err) {
-    if (!(err instanceof AppError)) return next(err);
+    if (!(err instanceof AppError)) throw err;
     req.flash('error', err.message);
   }
   res.redirect('/admin/site');
-});
+}));
 
 /* -------------------------------------------------------------- reports */
 
@@ -505,17 +496,18 @@ function reportRange(query) {
   return { from, to };
 }
 
-router.get('/reports', (req, res) => {
+router.get('/reports', ah(async (req, res) => {
   const { from, to } = reportRange(req.query);
+  const [summary, days, top] = await Promise.all([
+    reports.summary(from, to), reports.salesByDay(from, to), reports.topProducts(from, to, 10),
+  ]);
   res.render('admin/reports', {
     title: 'التقارير', active: 'reports', from, to,
-    summary: reports.summary(from, to),
-    days: reports.salesByDay(from, to).slice(0, 31),
-    top: reports.topProducts(from, to, 10),
+    summary, days: days.slice(0, 31), top,
   });
-});
+}));
 
-router.get('/reports/:type.csv', (req, res, next) => {
+router.get('/reports/:type.csv', ah(async (req, res, next) => {
   const { from, to } = reportRange(req.query);
   const type = String(req.params.type);
   const money = (v) => (Number(v || 0) / 100).toFixed(2);
@@ -532,7 +524,7 @@ router.get('/reports/:type.csv', (req, res, next) => {
       { key: 'status', label: 'الحالة' },
       { label: 'الإجمالي', value: (r) => money(r.grand_total) },
     ];
-    rows = reports.ordersReport(from, to, 2000);
+    rows = await reports.ordersReport(from, to, 2000);
   } else if (type === 'products') {
     name = 'products';
     columns = [
@@ -541,7 +533,7 @@ router.get('/reports/:type.csv', (req, res, next) => {
       { key: 'units', label: 'القطع المتباعة' },
       { label: 'الإيراد', value: (r) => money(r.revenue) },
     ];
-    rows = reports.topProducts(from, to, 500);
+    rows = await reports.topProducts(from, to, 500);
   } else if (type === 'stock') {
     name = 'stock';
     columns = [
@@ -552,7 +544,7 @@ router.get('/reports/:type.csv', (req, res, next) => {
       { key: 'variant_sku', label: 'كود المتغير' },
       { key: 'stock', label: 'المخزون' },
     ];
-    rows = reports.stock();
+    rows = await reports.stock();
   } else if (type === 'customers') {
     name = 'customers';
     columns = [
@@ -562,7 +554,7 @@ router.get('/reports/:type.csv', (req, res, next) => {
       { label: 'إجمالي الشراء', value: (r) => money(r.spent) },
       { key: 'last_order', label: 'آخر طلب' },
     ];
-    rows = reports.customers(from, to, 2000);
+    rows = await reports.customers(from, to, 2000);
   } else {
     return next();
   }
@@ -570,12 +562,12 @@ router.get('/reports/:type.csv', (req, res, next) => {
   res.setHeader('Content-Disposition', `attachment; filename="vayro-${name}-${from}-to-${to}.csv"`);
   res.setHeader('Cache-Control', 'private, no-store');
   res.send(reports.toCsv(columns, rows));
-});
+}));
 
 /* --------------------------------------------------------------- audit */
 
-router.get('/audit', (req, res) => {
-  res.render('admin/audit', { title: 'سجل العمليات', active: 'audit', rows: audit.recent(100) });
-});
+router.get('/audit', ah(async (req, res) => {
+  res.render('admin/audit', { title: 'سجل العمليات', active: 'audit', rows: await audit.recent(100) });
+}));
 
 module.exports = router;

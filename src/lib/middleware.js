@@ -1,12 +1,12 @@
 'use strict';
 const crypto = require('crypto');
 const config = require('../config');
-const { db } = require('../db');
+const { all } = require('../db');
 const { countItems } = require('../services/cart');
 const helpers = require('./view-helpers');
 
 /** Per-request session cart, flash messages and template locals. */
-function context(req, res, next) {
+async function context(req, res, next) {
   if (!req.session.cartId) req.session.cartId = crypto.randomUUID();
   req.flash = (type, message) => {
     req.session.flash = req.session.flash || [];
@@ -16,7 +16,7 @@ function context(req, res, next) {
   req.session.flash = [];
 
   let site = {};
-  try { site = require('../services/settings').all(); } catch { site = {}; }
+  try { site = await require('../services/settings').all(); } catch { site = {}; }
   res.locals.brand = {
     name: site.brand_name || config.brand.name,
     nameAr: config.brand.nameAr,
@@ -35,15 +35,15 @@ function context(req, res, next) {
   res.locals.ORDER_STATUS = helpers.ORDER_STATUS;
   res.locals.percentOff = helpers.percentOff;
   res.locals.flash = flash;
-  res.locals.cartCount = countItems(req.session.cartId);
+  res.locals.cartCount = await countItems(req.session.cartId);
   res.locals.currentPath = req.path;
   res.locals.year = new Date().getFullYear();
   res.locals.admin = req.session.admin || null;
   res.locals.freeShippingOver = config.commerce.freeShippingOver;
   res.locals.query = req.query || {};
   try {
-    res.locals.navCategories = db.prepare(
-      'SELECT slug, name FROM categories WHERE is_active = 1 ORDER BY sort_order').all();
+    res.locals.navCategories = await all(
+      'SELECT slug, name FROM categories WHERE is_active = 1 ORDER BY sort_order');
   } catch { res.locals.navCategories = []; }
   next();
 }

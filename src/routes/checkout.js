@@ -9,6 +9,7 @@ const { checkoutLimiter } = require('../lib/rate-limit');
 const fs = require('node:fs');
 const { uploadProof } = require('../lib/upload');
 const config = require('../config');
+const { ah } = require('../lib/async-handler');
 
 const router = express.Router();
 
@@ -18,8 +19,8 @@ function discardProof(req) {
   });
 }
 
-function paymentContext() {
-  const current = settings.get();
+async function paymentContext() {
+  const current = await settings.get();
   return {
     methods: settings.availability(current),
     destinations: {
@@ -29,15 +30,16 @@ function paymentContext() {
   };
 }
 
-function renderCheckout(req, res, { errors = {}, values = {}, status = 200 } = {}) {
-  const cart = cartService.getCart(req.session.cartId);
+async function renderCheckout(req, res, { errors = {}, values = {}, status = 200 } = {}) {
+  const cart = await cartService.getCart(req.session.cartId);
+  const payment = await paymentContext();
   res.status(status).render('checkout', {
     title: `إتمام الطلب | ${config.brand.name}`,
     cart,
     errors,
     values,
-    zones: zones(),
-    ...paymentContext(),
+    zones: await zones(),
+    ...payment,
     defaults: {
       name: values.name || '',
       phone: values.phone || '',
@@ -54,8 +56,8 @@ function renderCheckout(req, res, { errors = {}, values = {}, status = 200 } = {
   });
 }
 
-router.get('/checkout', (req, res) => {
-  const cart = cartService.getCart(req.session.cartId);
+router.get('/checkout', ah(async (req, res) => {
+  const cart = await cartService.getCart(req.session.cartId);
   if (!cart.items.length) {
     req.flash('error', 'السلة فاضية. اختار حاجة الأول.');
     return res.redirect('/shop');
@@ -64,40 +66,40 @@ router.get('/checkout', (req, res) => {
     req.flash('error', 'في منتج في السلة مخزونه اتغيّر. راجع الكميات قبل الدفع.');
     return res.redirect('/cart');
   }
-  renderCheckout(req, res);
-});
+  await renderCheckout(req, res);
+}));
 
 router.post('/checkout', checkoutLimiter, (req, res, next) => {
   uploadProof(req, res, (uploadError) => {
-    const cart = cartService.getCart(req.session.cartId);
-    if (!cart.items.length) {
-      discardProof(req);
-      req.flash('error', 'السلة فاضية.');
-      return res.redirect('/shop');
-    }
-    if (uploadError) {
-      discardProof(req);
-      const message = uploadError instanceof multer.MulterError
-        ? (uploadError.code === 'LIMIT_FILE_SIZE' ? 'صورة التحويل كبيرة أوي. الحد ٤ ميجا.' : 'مشكلة في رفع الصورة.')
-        : uploadError.message;
-      return renderCheckout(req, res, { errors: { proof: message }, values: req.body, status: 400 });
-    }
-    try {
+    (async () => {
+      const cart = await cartService.getCart(req.session.cartId);
+      if (!cart.items.length) {
+        discardProof(req);
+        req.flash('error', 'السلة فاضية.');
+        return res.redirect('/shop');
+      }
+      if (uploadError) {
+        discardProof(req);
+        const message = uploadError instanceof multer.MulterError
+          ? (uploadError.code === 'LIMIT_FILE_SIZE' ? 'صورة التحويل كبيرة أوي. الحد ٤ ميجا.' : 'مشكلة في رفع الصورة.')
+          : uploadError.message;
+        return renderCheckout(req, res, { errors: { proof: message }, values: req.body, status: 400 });
+      }
       let proofPath = null;
       if (req.file && req.body.payment_method !== 'cod') {
         proofPath = req.file.filename;
       } else {
         discardProof(req);
       }
-      const result = placeOrder(req.session.cartId, req.body, { ip: req.ip, proofPath });
+      const result = await placeOrder(req.session.cartId, req.body, { ip: req.ip, proofPath });
       if (!result.ok) {
         if (proofPath) discardProof(req);
         if (result.errors) return renderCheckout(req, res, { errors: result.errors, values: req.body, status: 400 });
         return renderCheckout(req, res, { errors: { form: result.error }, values: req.body, status: 409 });
       }
       req.session.orders = [...new Set([...(req.session.orders || []), result.orderNumber])];
-      res.redirect(`/order/${result.orderNumber}?placed=1`);
-    } catch (err) { discardProof(req); next(err); }
+      return res.redirect(`/order/${result.orderNumber}?placed=1`);
+    })().catch((err) => { discardProof(req); next(err); });
   });
 });
 

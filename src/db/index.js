@@ -51,7 +51,8 @@ function translate(sql) {
   if (/INSERT INTO/i.test(text) && !/ON CONFLICT/i.test(text) && /INSERT OR IGNORE/i.test(sql)) {
     text = `${text} ON CONFLICT DO NOTHING`;
   }
-  text = text.replace(/\bdatetime\('now'\)/gi, 'now()');
+  text = text.replace(/\bdatetime\('now'\)/gi,
+    `to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`);
   return text;
 }
 

@@ -4,12 +4,11 @@ const express = require('express');
 const helmet = require('helmet');
 const session = require('express-session');
 const config = require('./config');
-const { SqliteSessionStore } = require('./lib/session-store');
-const { NeonSessionStore } = require('./lib/neon-session-store');
+const { PgSessionStore } = require('./lib/pg-session-store');
 const { csrf } = require('./lib/csrf');
 const { context, fallbackLocals } = require('./lib/middleware');
 const { notFound, AppError } = require('./lib/errors');
-const { db } = require('./db');
+const { get: dbGet } = require('./db');
 const { globalLimiter } = require('./lib/rate-limit');
 
 function createApp() {
@@ -65,7 +64,7 @@ function createApp() {
   app.use(session({
     name: config.isProd ? '__Host-vayro.sid' : 'vayro.sid',
     secret: config.sessionSecret,
-    store: process.env.NEON_DATABASE_URL ? new NeonSessionStore() : new SqliteSessionStore(),
+    store: new PgSessionStore(),
     resave: false,
     saveUninitialized: true,
     rolling: true,
@@ -86,9 +85,13 @@ function createApp() {
   app.use(csrf);
   app.use(context);
 
-  app.get('/healthz', (req, res) => {
-    const row = db.prepare('SELECT COUNT(*) AS c FROM products').get();
-    res.json({ ok: true, products: row.c, env: config.env });
+  app.get('/healthz', async (req, res) => {
+    try {
+      const row = await dbGet('SELECT COUNT(*) AS c FROM products');
+      res.json({ ok: true, products: Number(row.c), env: config.env });
+    } catch (err) {
+      res.status(503).json({ ok: false, error: err.message, env: config.env });
+    }
   });
 
   app.use('/', require('./routes/storefront'));

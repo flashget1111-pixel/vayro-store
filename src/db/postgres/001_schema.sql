@@ -233,7 +233,7 @@ CREATE TABLE schema_migrations (
 CREATE TABLE sessions (
   sid     text PRIMARY KEY,
   data    text NOT NULL,
-  expires integer NOT NULL
+  expires bigint  NOT NULL
 );
 
 CREATE TABLE settings (

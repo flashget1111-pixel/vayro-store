@@ -31,8 +31,9 @@ function formValues(body) {
   };
 }
 
-router.get('/products', (req, res) => {
-  const result = products.list({
+router.get('/products', async (req, res, next) => {
+  try {
+  const result = await products.list({
     q: String(req.query.q || '').trim(),
     status: String(req.query.status || ''),
     page: Number(req.query.page) || 1,
@@ -41,22 +42,25 @@ router.get('/products', (req, res) => {
     title: 'المنتجات', active: 'products', result,
     q: req.query.q || '', status: req.query.status || '',
   });
+  } catch (err) { next(err); }
 });
 
-router.get('/products/new', (req, res) => {
-  res.render('admin/product-form', {
-    title: 'منتج جديد', active: 'products', product: null,
-    categories: catalog.allCategories(), errors: {}, values: {},
-  });
-});
-
-router.post('/products', adminWriteLimiter, (req, res, next) => {
+router.get('/products/new', async (req, res, next) => {
   try {
-    const result = products.create(req.body, { adminId: req.session.admin.id, ip: req.ip });
+    res.render('admin/product-form', {
+      title: 'منتج جديد', active: 'products', product: null,
+      categories: await catalog.allCategories(), errors: {}, values: {},
+    });
+  } catch (err) { next(err); }
+});
+
+router.post('/products', adminWriteLimiter, async (req, res, next) => {
+  try {
+    const result = await products.create(req.body, { adminId: req.session.admin.id, ip: req.ip });
     if (!result.ok) {
       return res.status(400).render('admin/product-form', {
         title: 'منتج جديد', active: 'products', product: null,
-        categories: catalog.allCategories(), errors: result.errors, values: formValues(req.body),
+        categories: await catalog.allCategories(), errors: result.errors, values: formValues(req.body),
       });
     }
     req.flash('success', 'المنتج اتضاف. ضيف صور وحدّد المخزون.');
@@ -64,23 +68,23 @@ router.post('/products', adminWriteLimiter, (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.get('/products/:id', (req, res, next) => {
-  const product = products.get(Number(req.params.id));
+router.get('/products/:id', async (req, res, next) => {
+  const product = await products.get(Number(req.params.id));
   if (!product) return next();
   res.render('admin/product-form', {
     title: product.name, active: 'products', product,
-    categories: catalog.allCategories(), errors: {}, values: product,
+    categories: await catalog.allCategories(), errors: {}, values: product,
   });
 });
 
-router.post('/products/:id', adminWriteLimiter, (req, res, next) => {
+router.post('/products/:id', adminWriteLimiter, async (req, res, next) => {
   try {
     const id = Number(req.params.id);
-    const result = products.update(id, req.body, { adminId: req.session.admin.id, ip: req.ip });
+    const result = await products.update(id, req.body, { adminId: req.session.admin.id, ip: req.ip });
     if (!result.ok) {
       return res.status(400).render('admin/product-form', {
-        title: 'تعديل منتج', active: 'products', product: products.get(id),
-        categories: catalog.allCategories(), errors: result.errors, values: formValues(req.body),
+        title: 'تعديل منتج', active: 'products', product: await products.get(id),
+        categories: await catalog.allCategories(), errors: result.errors, values: formValues(req.body),
       });
     }
     req.flash('success', 'التعديلات اتحفظت.');
@@ -88,31 +92,31 @@ router.post('/products/:id', adminWriteLimiter, (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/products/:id/images', adminWriteLimiter, handleUpload, (req, res, next) => {
+router.post('/products/:id/images', adminWriteLimiter, handleUpload, async (req, res, next) => {
   try {
     if (!req.files || !req.files.length) {
       req.flash('error', 'اختار صورة الأول.');
       return res.redirect(`/admin/products/${req.params.id}`);
     }
-    const count = products.addImages(Number(req.params.id), req.files,
+    const count = await products.addImages(Number(req.params.id), req.files,
       { adminId: req.session.admin.id, ip: req.ip });
     req.flash('success', `اتضافت ${count} صورة.`);
     res.redirect(`/admin/products/${req.params.id}`);
   } catch (err) { next(err); }
 });
 
-router.post('/products/:id/images/:imageId/delete', adminWriteLimiter, (req, res, next) => {
+router.post('/products/:id/images/:imageId/delete', adminWriteLimiter, async (req, res, next) => {
   try {
-    products.deleteImage(Number(req.params.imageId),
+    await products.deleteImage(Number(req.params.imageId),
       { adminId: req.session.admin.id, ip: req.ip, productId: Number(req.params.id) });
     req.flash('success', 'الصورة اتشالت.');
     res.redirect(`/admin/products/${req.params.id}`);
   } catch (err) { next(err); }
 });
 
-router.post('/products/:id/variants/:variantId', adminWriteLimiter, (req, res, next) => {
+router.post('/products/:id/variants/:variantId', adminWriteLimiter, async (req, res, next) => {
   try {
-    products.updateVariant(Number(req.params.variantId), req.body,
+    await products.updateVariant(Number(req.params.variantId), req.body,
       { adminId: req.session.admin.id, ip: req.ip, productId: Number(req.params.id) });
     req.flash('success', 'المخزون اتحدّث.');
     res.redirect(`/admin/products/${req.params.id}#variants`);
@@ -125,18 +129,18 @@ router.post('/products/:id/variants/:variantId', adminWriteLimiter, (req, res, n
   }
 });
 
-router.post('/products/:id/status', adminWriteLimiter, (req, res, next) => {
+router.post('/products/:id/status', adminWriteLimiter, async (req, res, next) => {
   try {
-    products.setStatus(Number(req.params.id), String(req.body.status),
+    await products.setStatus(Number(req.params.id), String(req.body.status),
       { adminId: req.session.admin.id, ip: req.ip });
     req.flash('success', 'حالة المنتج اتغيرت.');
     res.redirect(`/admin/products/${req.params.id}`);
   } catch (err) { next(err); }
 });
 
-router.post('/products/:id/price', adminWriteLimiter, (req, res, next) => {
+router.post('/products/:id/price', adminWriteLimiter, async (req, res, next) => {
   try {
-    products.setPrice(Number(req.params.id), req.body, { adminId: req.session.admin.id, ip: req.ip });
+    await products.setPrice(Number(req.params.id), req.body, { adminId: req.session.admin.id, ip: req.ip });
     req.flash('success', 'السعر اتحدّث.');
   } catch (err) {
     if (!(err instanceof AppError)) return next(err);
@@ -145,9 +149,9 @@ router.post('/products/:id/price', adminWriteLimiter, (req, res, next) => {
   res.redirect('/admin/products');
 });
 
-router.post('/products/:id/delete', adminWriteLimiter, (req, res, next) => {
+router.post('/products/:id/delete', adminWriteLimiter, async (req, res, next) => {
   try {
-    products.remove(Number(req.params.id), { adminId: req.session.admin.id, ip: req.ip });
+    await products.remove(Number(req.params.id), { adminId: req.session.admin.id, ip: req.ip });
     req.flash('success', 'المنتج اتمسح.');
     res.redirect('/admin/products');
   } catch (err) {
