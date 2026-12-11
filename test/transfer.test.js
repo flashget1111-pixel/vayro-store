@@ -31,6 +31,34 @@ async function addToCart(client, variantId, quantity = 1) {
   return token;
 }
 
+const TRANSFER_SETTINGS = {
+  instapay_address: 'vayro@instapay', instapay_name: 'شركة ڤايرو',
+  wallet_number: '01099998888', wallet_name: 'شركة ڤايرو', wallet_provider: 'فودافون كاش',
+  transfer_note: 'اكتب رقم الطلب في المرجع',
+};
+
+/**
+ * A real instapay order waiting for confirmation, built by the test that needs it.
+ * Tests used to read an order left behind by an earlier test in the file, so running
+ * one on its own failed on missing setup rather than on the behaviour under test.
+ */
+async function makeTransferOrder({ qty = 1, method = 'instapay' } = {}) {
+  await settings.update(TRANSFER_SETTINGS, { adminId: 1, ip: '127.0.0.1' });
+  const client = createClient(base);
+  const v = await variant();
+  const token = await addToCart(client, v.id, qty);
+  const form = new FormData();
+  form.set('_csrf', token);
+  form.set('name', 'منى تحويل'); form.set('phone', '01033334444');
+  form.set('governorate', 'الجيزة'); form.set('city', 'الدقي');
+  form.set('street', 'شارع التحرير ١٠'); form.set('payment_method', method);
+  form.set('sender_name', 'منى محمد'); form.set('sender_phone', '01033334444');
+  const res = await client.request(`/checkout?_csrf=${token}`, { method: 'POST', body: form });
+  const orderNumber = res.location ? res.location.split('?')[0].split('/').pop() : null;
+  const order = orderNumber ? await db.one('SELECT * FROM orders WHERE order_number = ?', [orderNumber]) : null;
+  return { order, orderNumber, client, variant: v, token };
+}
+
 test('a transfer method is unavailable until the store fills in its destination', async () => {
   const client = createClient(base);
   await addToCart(client, (await variant()).id);
@@ -109,7 +137,8 @@ test('instapay checkout creates an awaiting_transfer order, holds stock and stor
 });
 
 test('only the admin can confirm the transfer, and confirmation is audited', async () => {
-  const order = (await db.one("SELECT * FROM orders WHERE status = 'awaiting_transfer' ORDER BY id DESC LIMIT 1", []));
+  const { order } = await makeTransferOrder();
+  assert.ok(order, 'the transfer order was created');
   const customer = createClient(base);
   const blocked = await customer.request(`/admin/orders/${order.id}/status`, {
     method: 'POST', form: { status: 'confirmed' },
@@ -136,7 +165,7 @@ test('only the admin can confirm the transfer, and confirmation is audited', asy
 });
 
 test('rejecting a transfer returns the held stock', async () => {
-  const order = (await db.one("SELECT * FROM orders WHERE status = 'confirmed' AND payment_method = 'instapay' ORDER BY id DESC LIMIT 1", []));
+  await settings.update(TRANSFER_SETTINGS, { adminId: 1, ip: '127.0.0.1' });
   // a fresh transfer order to reject
   const client = createClient(base);
   const v = (await db.one('SELECT * FROM product_variants WHERE product_id = ? AND stock > 2 ORDER BY id LIMIT 1', [(await product()).id]));
@@ -169,7 +198,6 @@ test('rejecting a transfer returns the held stock', async () => {
     'stock comes back, it is not left held');
   const movement = (await db.one("SELECT * FROM inventory_movements WHERE order_id = ? AND reason = 'cancel'", [transferOrder.id]));
   assert.equal(movement.delta, 2);
-  assert.ok(order, 'previous order still exists');
 });
 
 test('saving destination settings is audited and unlocks the method', async () => {
