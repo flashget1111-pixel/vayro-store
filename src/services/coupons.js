@@ -1,5 +1,5 @@
 'use strict';
-const { db } = require('../db');
+const { get } = require('../db');
 const { formatMoney } = require('../lib/money');
 
 function eligibleSubtotal(coupon, items) {
@@ -16,10 +16,11 @@ function eligibleSubtotal(coupon, items) {
 }
 
 /** Returns { ok, coupon, discount } or { ok:false, error } with an Arabic message. */
-function validateCoupon(code, items) {
+async function validateCoupon(code, items) {
   const clean = String(code || '').trim();
   if (!clean) return { ok: false, error: 'اكتب كود الخصم الأول.' };
-  const coupon = db.prepare('SELECT * FROM coupons WHERE code = ? COLLATE NOCASE').get(clean);
+  // Postgres has no COLLATE NOCASE per column; ILIKE does the same job here.
+  const coupon = await get('SELECT * FROM coupons WHERE code ILIKE ?', [clean]);
   if (!coupon) return { ok: false, error: 'الكود ده مش موجود.' };
   if (!coupon.is_active) return { ok: false, error: 'الكود ده مش شغال دلوقتي.' };
   const now = Date.now();
