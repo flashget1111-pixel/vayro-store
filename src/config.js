@@ -11,19 +11,23 @@ const ROOT = path.resolve(__dirname, '..');
 
 const fs = require('fs');
 
-/** Bundled serverless builds put the code and the copied assets side by side in a
- *  different layout than a normal checkout, so look for each folder in both. */
+/** Bundled serverless builds copy the templates and static files next to the
+ *  compiled function instead of keeping them in src/, so look in every layout a
+ *  host might use (local checkout, Netlify function bundle, repo root). */
 function assetDir(name) {
-  const candidates = [
-    path.join(__dirname, name),
-    path.join(__dirname, 'src', name),
-    path.join(ROOT, 'src', name),
-    path.join(ROOT, name),
+  const roots = [
+    __dirname,
+    path.join(__dirname, '..'),
+    path.join(__dirname, '..', '..'),
+    ROOT,
+    path.join(ROOT, '..'),
   ];
-  for (const candidate of candidates) {
-    try { if (fs.existsSync(candidate)) return candidate; } catch { /* ignore */ }
+  for (const root of roots) {
+    for (const candidate of [path.join(root, name), path.join(root, 'src', name), path.join(root, 'netlify', 'functions', name)]) {
+      try { if (fs.existsSync(candidate)) return candidate; } catch { /* ignore */ }
+    }
   }
-  return candidates[0];
+  return path.join(__dirname, name);
 }
 const isProd = (process.env.NODE_ENV || 'development') === 'production';
 
