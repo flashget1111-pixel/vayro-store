@@ -79,12 +79,21 @@ function prepare(sql) {
   return text;
 }
 
+/** Query counting for latency work: PG_COUNT_QUERIES=1 prints how many queries a request made. */
+const countQueries = process.env.PG_COUNT_QUERIES === '1';
+const queryStats = { count: 0 };
+if (countQueries) {
+  process.on('exit', () => console.log(`[db] ${queryStats.count} queries`));
+}
+
 async function all(sql, params = []) {
+  if (countQueries) queryStats.count += 1;
   const res = await pool.query(prepare(sql), params);
   return res.rows;
 }
 
 async function get(sql, params = []) {
+  if (countQueries) queryStats.count += 1;
   const res = await pool.query(prepare(sql), params);
   return res.rows[0];
 }
@@ -94,6 +103,7 @@ const noIdColumn = (err) => err && err.code === '42703' && /"id"/.test(String(er
 
 /** Returns { changes, lastInsertRowid } like better-sqlite3's run(). */
 async function run(sql, params = []) {
+  if (countQueries) queryStats.count += 1;
   const base = prepare(sql);
   const wantsId = /^\s*insert/i.test(base) && !/returning/i.test(base);
   try {
@@ -151,4 +161,5 @@ async function close() { await pool.end(); }
 
 module.exports = {
   all, get, run, exec, tx, close, pool, rewritePlaceholders, nowIso: () => new Date().toISOString(),
+  queryStats,
 };

@@ -1,6 +1,7 @@
 'use strict';
 const { all, get, run } = require('../db');
 const { AppError } = require('../lib/errors');
+const { invalidate } = require('../lib/request-cache');
 const { log } = require('./audit');
 
 async function allCategories() {
@@ -14,6 +15,7 @@ function slugify(value) {
 }
 
 async function create({ name, description, sort_order }, { adminId, ip } = {}) {
+  invalidate('navCategories');
   const clean = String(name || '').trim();
   if (clean.length < 2) throw new AppError(400, 'اسم التصنيف قصير.');
   const slug = slugify(clean) || `cat-${Date.now()}`;
@@ -25,12 +27,14 @@ async function create({ name, description, sort_order }, { adminId, ip } = {}) {
 }
 
 async function setActive(id, isActive, { adminId, ip } = {}) {
+  invalidate('navCategories');
   await run('UPDATE categories SET is_active = ? WHERE id = ?', [isActive ? 1 : 0, Number(id)]);
   await log({ actorType: 'admin', actorId: adminId, action: 'category.toggle', entity: 'category', entityId: id, ip });
   return { ok: true };
 }
 
 async function remove(id, { adminId, ip } = {}) {
+  invalidate('navCategories');
   const used = (await get('SELECT COUNT(*) AS c FROM products WHERE category_id = ?', [Number(id)])).c;
   if (Number(used) > 0) throw new AppError(409, 'فيه منتجات في التصنيف ده. انقلها الأول أو خليه مخفي.');
   await run('DELETE FROM categories WHERE id = ?', [Number(id)]);
