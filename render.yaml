@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: vayro-store
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: bash deploy/entrypoint.sh
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PREVIEW_BANNER
+        value: "1"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DB_FILE
+        value: ./data/store.db
+      - key: UPLOAD_DIR
+        value: ./uploads
+      - key: SNAPSHOT_INTERVAL_MS
+        value: "10000"
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: APP_ENCRYPTION_KEY
+        generateValue: true
+      - key: NEON_DATABASE_URL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: APP_URL
+        sync: false
