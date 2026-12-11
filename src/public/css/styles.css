@@ -677,3 +677,16 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .stat { font-size: 22px; font-weight: 700; margin: 6px 0 10px; }
 .toolbar input[type="date"] { padding: 8px 10px; font-size: 13px; }
 @media (max-width: 640px) { .bulk-bar { font-size: 12px; } .inline-form { flex-wrap: wrap; } .input--price { width: 72px; } }
+
+/* Phone layout for the admin panel: filters get their own rows instead of squeezing. */
+@media (max-width: 720px) {
+  .admin-main .toolbar { gap: 6px; }
+  .admin-main .toolbar input[type="search"] { flex: 1 1 100%; min-width: 0; max-width: none; }
+  .admin-main .toolbar select,
+  .admin-main .toolbar input[type="date"] { flex: 1 1 calc(50% - 6px); min-width: 0; }
+  .admin-main .toolbar button { flex: 1 1 100%; }
+  .admin-main .bulk-bar select { flex: 1 1 100%; }
+  .admin-main .panel { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .admin-main .table { min-width: 560px; }
+  .admin-main .table th, .admin-main .table td { white-space: nowrap; }
+}
