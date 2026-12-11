@@ -274,6 +274,7 @@ module.exports = {
   remoteVersion: neonVersion,
   saveBundle: async (db, version) => neonSave(await buildBundle(db), version),
   extractBundle,
+  sql: neonQuery,
   acquireLock: neonLock,
   releaseLock: neonUnlock,
 };

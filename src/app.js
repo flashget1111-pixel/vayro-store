@@ -5,6 +5,7 @@ const helmet = require('helmet');
 const session = require('express-session');
 const config = require('./config');
 const { SqliteSessionStore } = require('./lib/session-store');
+const { NeonSessionStore } = require('./lib/neon-session-store');
 const { csrf } = require('./lib/csrf');
 const { context, fallbackLocals } = require('./lib/middleware');
 const { notFound, AppError } = require('./lib/errors');
@@ -64,7 +65,7 @@ function createApp() {
   app.use(session({
     name: config.isProd ? '__Host-vayro.sid' : 'vayro.sid',
     secret: config.sessionSecret,
-    store: new SqliteSessionStore(),
+    store: process.env.NEON_DATABASE_URL ? new NeonSessionStore() : new SqliteSessionStore(),
     resave: false,
     saveUninitialized: true,
     rolling: true,
