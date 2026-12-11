@@ -61,6 +61,17 @@ function createApp() {
     setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
   }));
 
+  // Before the session and the template context: a health check should cost one query,
+  // not a session read, a settings read and a cart count.
+  app.get('/healthz', async (req, res) => {
+    try {
+      const row = await dbGet('SELECT COUNT(*) AS c FROM products');
+      res.json({ ok: true, products: Number(row.c), env: config.env });
+    } catch (err) {
+      res.status(503).json({ ok: false, error: err.message, env: config.env });
+    }
+  });
+
   app.use(session({
     name: config.isProd ? '__Host-vayro.sid' : 'vayro.sid',
     secret: config.sessionSecret,
@@ -84,15 +95,6 @@ function createApp() {
 
   app.use(csrf);
   app.use(context);
-
-  app.get('/healthz', async (req, res) => {
-    try {
-      const row = await dbGet('SELECT COUNT(*) AS c FROM products');
-      res.json({ ok: true, products: Number(row.c), env: config.env });
-    } catch (err) {
-      res.status(503).json({ ok: false, error: err.message, env: config.env });
-    }
-  });
 
   app.use('/', require('./routes/storefront'));
   app.use('/', require('./routes/cart'));

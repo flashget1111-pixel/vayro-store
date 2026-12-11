@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const config = require('../config');
 const { all } = require('../db');
+const { cached } = require('./request-cache');
 const { countItems } = require('../services/cart');
 const helpers = require('./view-helpers');
 
@@ -16,7 +17,7 @@ async function context(req, res, next) {
   req.session.flash = [];
 
   let site = {};
-  try { site = await require('../services/settings').all(); } catch { site = {}; }
+  try { site = await cached('settings', 30_000, () => require('../services/settings').all()); } catch { site = {}; }
   res.locals.brand = {
     name: site.brand_name || config.brand.name,
     nameAr: config.brand.nameAr,
@@ -35,15 +36,16 @@ async function context(req, res, next) {
   res.locals.ORDER_STATUS = helpers.ORDER_STATUS;
   res.locals.percentOff = helpers.percentOff;
   res.locals.flash = flash;
-  res.locals.cartCount = await countItems(req.session.cartId);
+  // No cart id yet means an empty cart: do not spend a round trip finding that out.
+  res.locals.cartCount = req.session.cartId ? await countItems(req.session.cartId) : 0;
   res.locals.currentPath = req.path;
   res.locals.year = new Date().getFullYear();
   res.locals.admin = req.session.admin || null;
   res.locals.freeShippingOver = config.commerce.freeShippingOver;
   res.locals.query = req.query || {};
   try {
-    res.locals.navCategories = await all(
-      'SELECT slug, name FROM categories WHERE is_active = 1 ORDER BY sort_order');
+    res.locals.navCategories = await cached('navCategories', 30_000, () => all(
+      'SELECT slug, name FROM categories WHERE is_active = 1 ORDER BY sort_order'));
   } catch { res.locals.navCategories = []; }
   next();
 }

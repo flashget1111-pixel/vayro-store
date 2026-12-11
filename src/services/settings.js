@@ -1,5 +1,6 @@
 'use strict';
 const { all, run } = require('../db');
+const { invalidate } = require('../lib/request-cache');
 const { log } = require('./audit');
 
 const KEYS = ['instapay_address', 'instapay_name', 'wallet_provider', 'wallet_number', 'wallet_name', 'transfer_note'];
@@ -52,6 +53,7 @@ function destination(method, settings) {
 }
 
 async function writeValues(values, keys, { adminId, ip, entity }) {
+  invalidate('settings');
   const before = await all_();
   const now = new Date().toISOString();
   const changed = {};
@@ -77,4 +79,4 @@ async function updateSite(values, ctx) {
   return writeValues(values, SITE_KEYS, { ...ctx, entity: 'site' });
 }
 
-module.exports = { KEYS, SITE_KEYS, LABELS, get, all: all_, availability, destination, update, updateSite };
+module.exports = { KEYS, SITE_KEYS, LABELS, get, all: all_, availability, destination, update, updateSite, invalidate: () => invalidate('settings') };
