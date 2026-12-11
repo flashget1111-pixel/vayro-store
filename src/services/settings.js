@@ -1,5 +1,6 @@
 'use strict';
 const { all, run } = require('../db');
+const { invalidate } = require('../lib/request-cache');
 const { log } = require('./audit');
 
 const KEYS = ['instapay_address', 'instapay_name', 'wallet_provider', 'wallet_number', 'wallet_name', 'transfer_note'];

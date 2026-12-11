@@ -75,3 +75,36 @@ Target: 3-6 queries per page, so a page stays under ~600 ms warm.
 
 The current SQLite snapshot stays in Neon untouched during the migration, so the
 deployed SQLite version keeps working until the Postgres version is verified.
+
+## Running it
+
+- The live database is Neon (`DATABASE_URL`). `main` reads it; the old SQLite snapshot
+  row is no longer read or written and stays as a fallback copy of the pre-migration data.
+- Migrations run on boot: `src/db/migrate.js` applies `src/db/postgres/*.sql` under an
+  advisory lock. The SQL files are shipped with the function (`netlify.toml`
+  `included_files`), which a bundled build needs.
+- Seed data is written in bulk. A first boot on an empty database takes a few seconds,
+  not the 45 it took when every row was its own round trip.
+- `scripts/migrate-snapshot.js` copies the SQLite snapshot into Postgres. **It must not
+  be run again**: the data is already there and re-running it would re-insert rows.
+
+### Deploys and rollback
+
+Deploys are triggered by pushing to `main` (production) or to `postgres` (branch deploy
+at https://postgres--vayro-store-c4bu.netlify.app). A Netlify personal access token is
+used for scripted deploys and env changes.
+
+**That token expires on 2026-12-18.** After that date, create a new one in Netlify
+(User settings → Applications → Personal access tokens) and replace the copy held for
+this project, or deploys and env changes will fail until someone notices.
+
+Rollback in one action: Netlify keeps every deploy. Either publish the previous deploy
+from the Netlify UI (Deploys → the deploy you want → "Publish deploy"), or restore it
+through the API:
+
+    curl -X POST -H "Authorization: Bearer $NETLIFY_TOKEN" \
+      https://api.netlify.com/api/v1/sites/1cf8622e-0eba-49af-844f-6ebbe5d47e27/deploys/<deploy_id>/restore
+
+The deploy to fall back to when the Postgres version went live is
+`6b1bedab7839828496eaa126` (main@03f3392, the SQLite + snapshot version). That version
+still reads and writes the snapshot row, so it comes back with the data it had.
