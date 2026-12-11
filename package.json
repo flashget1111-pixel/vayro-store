@@ -12,7 +12,7 @@
     "reset": "node src/db/reset.js",
     "images": "node scripts/generate-images.mjs",
     "admin:reset-2fa": "node scripts/reset-2fa.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test --test-concurrency=1 test/*.test.js"
   },
   "engines": {
     "node": ">=20"
