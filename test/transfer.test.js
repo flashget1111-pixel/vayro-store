@@ -64,7 +64,10 @@ test('a transfer method is unavailable until the store fills in its destination'
   await addToCart(client, (await variant()).id);
   const token = await client.tokenFrom('/checkout');
   const page = await client.request('/checkout');
-  assert.match(page.text, /مش متاح دلوقتي/);
+  // An unconfigured method is not offered at all: no disabled card, no transfer panel.
+  assert.doesNotMatch(page.text, /تحويل إنستاباي/);
+  assert.doesNotMatch(page.text, /تحويل من محفظة/);
+  assert.doesNotMatch(page.text, /صورة التحويل/);
 
   const res = await client.request('/checkout', {
     method: 'POST',

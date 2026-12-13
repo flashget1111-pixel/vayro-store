@@ -88,11 +88,6 @@
               <span>تحوّل المبلغ من تطبيق إنستاباي. رفع صورة التحويل اختياري. الطلب يتأكد بعد ما نراجع التحويل.</span>
             </span>
           </label>
-        <% } else { %>
-          <div class="pay-option is-disabled" aria-disabled="true">
-            <span class="pay-option__body"><strong>تحويل إنستاباي</strong><span>مش متاح دلوقتي — المتجر لسه مضبطش بيانات الاستقبال.</span></span>
-            <span class="badge badge--muted">غير متاح</span>
-          </div>
         <% } %>
 
         <% if (methods.wallet) { %>
@@ -108,13 +103,9 @@
               <span>فودافون كاش، اتصالات كاش، أورنج كاش، أو WE Pay. الطلب يتأكد بعد مراجعة التحويل.</span>
             </span>
           </label>
-        <% } else { %>
-          <div class="pay-option is-disabled" aria-disabled="true">
-            <span class="pay-option__body"><strong>تحويل من محفظة إلكترونية</strong><span>مش متاح دلوقتي — المتجر لسه مضبطش رقم المحفظة.</span></span>
-            <span class="badge badge--muted">غير متاح</span>
-          </div>
         <% } %>
 
+        <% if (methods.instapay || methods.wallet) { %>
         <div class="transfer-panel" data-transfer-panel hidden>
           <div class="transfer-dest">
             <span class="transfer-dest__label" data-dest-label>حوّل على</span>
@@ -148,6 +139,7 @@
           </div>
           <p class="transfer-warning">الطلب هيتسجل «بانتظار تأكيد التحويل»، ومش هيتأكد غير بعد ما الإدارة تراجع التحويل.</p>
         </div>
+        <% } %>
 
         <% if (errors.payment_method) { %><p class="field__error"><%= errors.payment_method %></p><% } %>
         <% if (methods.instapay || methods.wallet) { %>
