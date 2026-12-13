@@ -38,6 +38,7 @@ async function context(req, res, next) {
   res.locals.flash = flash;
   // No cart id yet means an empty cart: do not spend a round trip finding that out.
   res.locals.cartCount = req.session.cartId ? await countItems(req.session.cartId) : 0;
+  res.locals.assetVersion = config.assetVersion;
   res.locals.currentPath = req.path;
   res.locals.year = new Date().getFullYear();
   res.locals.admin = req.session.admin || null;
@@ -59,6 +60,7 @@ function fallbackLocals(req, res) {
     ORDER_STATUS: helpers.ORDER_STATUS, percentOff: helpers.percentOff, flash: [], cartCount: 0,
     currentPath: req.path, year: new Date().getFullYear(), admin: null,
     freeShippingOver: config.commerce.freeShippingOver, query: {}, navCategories: [], csrfToken: '',
+    assetVersion: config.assetVersion,
   };
   for (const [k, v] of Object.entries(defaults)) if (res.locals[k] === undefined) res.locals[k] = v;
 }
