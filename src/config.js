@@ -84,7 +84,7 @@ const config = {
   },
   // Bump when a stylesheet or script changes: /static/* is served with a long cache,
   // so without this a returning visitor keeps the old file for a week.
-  assetVersion: process.env.ASSET_VERSION || '2026-12-13b',
+  assetVersion: process.env.ASSET_VERSION || '2026-12-13c',
   security: {
     // bcrypt work factor for admin passwords. Tests lower it through BCRYPT_COST so the
     // suite does not spend seconds per login; production always runs the default 12.
