@@ -24,7 +24,6 @@ async function context(req, res, next) {
     tagline: site.brand_tagline || config.brand.tagline,
   };
   res.locals.site = site;
-  res.locals.previewBanner = config.previewBanner;
   res.locals.currency = config.currency;
   res.locals.fmt = helpers.formatMoney;
   res.locals.fmtDate = helpers.formatDate;

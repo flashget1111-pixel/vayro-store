@@ -662,7 +662,6 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .recovery-list { list-style: none; padding: 14px; margin: 14px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px;
   background: var(--bg-soft, rgba(0,0,0,.04)); border-radius: var(--radius-sm); font-size: 1.05rem; font-weight: 700; }
 
-.preview-banner { background: #b3261e; color: #fff; text-align: center; font-size: .82rem; padding: 6px 12px; font-weight: 600; }
 
 /* search inside the mobile menu (the header search is hidden on phones) */
 .nav-search { display: none; }

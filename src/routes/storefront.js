@@ -89,7 +89,11 @@ router.get('/search', (req, res) => {
 router.get('/pages/:slug', (req, res, next) => {
   const page = pages[req.params.slug];
   if (!page) return next();
-  res.render('pages/static', { title: `${page.title} | ${config.brand.name}`, page });
+  // A body line may be a function of the store settings (contact details), and one with
+  // nothing behind it resolves to null and is left out instead of showing a placeholder.
+  const body = page.body.map((line) => (typeof line === 'function' ? line(res.locals.site || {}) : line))
+    .filter((line) => line != null && line !== '');
+  res.render('pages/static', { title: `${page.title} | ${config.brand.name}`, page: { ...page, body } });
 });
 
 router.get('/track', (req, res) => {
